@@ -8,7 +8,8 @@ A quarterback cognition training game for iPad: pre-snap routine, defensive read
 
 ## Commands
 
-- `npm run build:game` - build the game into `dist/game` (Netlify publishes this folder) and `dist/snap-iq-game.html` (the same game as one page)
+- `npm run build:game` - build the game into `dist/game` (Netlify publishes this folder) and `dist/snap-iq-game.html` (the same game as one page), and the Quest page into `dist/game/quest`
+- **Rooftop Run on the Meta Quest** (`src/quest`, plan in `docs/plans/rooftop-vr.md`): open `/quest/` of any deploy (a PR's Netlify preview too) in the Quest Browser and press Enter VR. On a computer, `/quest/?emulate` adds a pretend Quest 2 and `/quest/?autoplay=1` watches the right play run itself.
 
 - `npm run check` - lint, typecheck, unit tests and content validation (run before every push)
 - `npm run validate` - football invariants on `/content`, then every play call built and checked (PRD §6.11)

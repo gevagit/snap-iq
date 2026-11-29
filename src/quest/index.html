@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rooftop Run · Quest</title>
+<meta name="theme-color" content="#0B0716">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<style>
+/* Rooftop Run on the Meta Quest (docs/plans/rooftop-vr.md). The 3D city fills the page; this card is what shows
+   in the Quest Browser before he steps into VR. Big targets: they are pressed with a controller's laser. */
+:root { --ink: #0B0716; --panel: rgba(14, 9, 30, 0.86); --text: #FFFFFF; --muted: #C9C0E8; --pink: #FF4FB8; --cyan: #3FE0FF; --gold: #FFD84D; --font: "Archivo", "Helvetica Neue", Arial, sans-serif; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font-family: var(--font); overflow: hidden; }
+#stage canvas { position: fixed; inset: 0; display: block; }
+.card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; padding: 32px 28px 28px; border-radius: 24px; background: var(--panel); border: 2px solid rgba(255, 79, 184, 0.55); box-shadow: 0 0 60px rgba(255, 79, 184, 0.25); backdrop-filter: blur(6px); }
+body.in-vr .card { display: none; }
+.eyebrow { margin: 0 0 6px; color: var(--cyan); font-weight: 800; letter-spacing: 0.12em; font-size: 0.8rem; text-transform: uppercase; }
+h1 { margin: 0; font-size: clamp(2.2rem, 7vw, 3.2rem); font-weight: 800; font-stretch: 112%; line-height: 1; color: var(--pink); text-shadow: 0 0 24px rgba(255, 79, 184, 0.5); }
+#best { margin: 10px 0 0; color: var(--gold); font-weight: 700; }
+#status { margin: 14px 0 20px; color: var(--muted); line-height: 1.45; }
+#enter { display: block; width: 100%; min-height: 64px; border: 0; border-radius: 999px; font: inherit; font-size: 1.35rem; font-weight: 800; color: #160A26; background: var(--cyan); cursor: pointer; box-shadow: 0 0 30px rgba(63, 224, 255, 0.45); }
+#enter:focus-visible, a:focus-visible { outline: 3px solid #FFFFFF; outline-offset: 3px; }
+ul { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+li { display: grid; grid-template-columns: 9.5em 1fr; gap: 12px; font-size: 0.95rem; line-height: 1.35; }
+li b { color: var(--gold); }
+.foot { margin: 22px 0 0; font-size: 0.85rem; color: var(--muted); line-height: 1.5; }
+.foot a { color: var(--cyan); }
+@media (max-width: 480px) { li { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<main class="card">
+  <p class="eyebrow">SNAP IQ · Meta Quest</p>
+  <h1>Rooftop Run</h1>
+  <p id="best"></p>
+  <p id="status">Checking for a headset…</p>
+  <button id="enter" type="button" hidden>Enter VR</button>
+  <ul>
+    <li><b>Flick a thumbstick</b><span>one step. Flick again to go further.</span></li>
+    <li><b>Point + trigger</b><span>toss to a friend whose lantern glows gold.</span></li>
+    <li><b>Before the snap</b><span>point at a back-row drone and pull the trigger to keep your wingman in on it.</span></li>
+    <li><b>Red drone</b><span>step off its line. Edge coming around: step up.</span></li>
+  </ul>
+  <p class="foot">Stand in a clear space with your boundary set up: you move with the thumbstick, not your feet.
+    The full workout is in the <a href="../">iPad game</a>.</p>
+</main>
+<script type="module" src="quest.js"></script>
+</body>
+</html>

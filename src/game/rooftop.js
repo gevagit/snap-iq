@@ -845,8 +845,9 @@ export function initRooftop(ctx) {
   return { start, end, isOn: () => on };
 }
 
-/** Sound: a synth beat that builds with the streak, and the game's sound effects. Made in code, no files. */
-function sound() {
+/** Sound: a synth beat that builds with the streak, and the game's sound effects. Made in code, no files. Shared with
+ * the Quest page (src/quest). */
+export function sound() {
   let ac = null, master = null, timer = 0, beat = 0, layers = 1, muted = false, next = 0;
   try { muted = localStorage.getItem('roof-muted') === '1'; } catch { /* storage blocked */ }
   const btn = document.getElementById('rMute');
