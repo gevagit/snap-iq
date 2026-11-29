@@ -4,7 +4,7 @@
 // friend the moment his lantern lights. The rules and every number live in src/rooftop and
 // content/rooftop/rules.yaml; this file draws the city, plays the sound, takes input (touch, keyboard, mouse, game
 // controller) and keeps score. Drawn in 2D canvas, no bought art.
-import { STEP, Run, idealPolicy, idealRb, isLit, separation, tossKeys, friendNumber, report, unlocked, offSign, live, RB_ID } from '../rooftop';
+import { STEP, Run, idealPolicy, idealRb, isLit, hotClock, separation, tossKeys, friendNumber, report, unlocked, offSign, live, RB_ID } from '../rooftop';
 
 // Two layouts (owner, 2026-11-01), keys by where they sit on the keyboard (e.code), not what they type, so they work
 // with any layout (Hebrew too). Righty: move with the right hand (arrows; the joystick on the right of the iPad), toss
@@ -404,10 +404,10 @@ export function initRooftop(ctx) {
     } else $('rGhostWrap').hidden = true;
     // the hot clock while he holds it
     const s = run.sim, holding = run.phase === 'live' && s.holding;
-    const left = Math.max(0, R.scoring.hot_clock - s.t);
+    const left = hotClock(G, s.t);
     $('rClock').hidden = !holding || !started;
     if (holding) {
-      $('rClockArc').style.strokeDashoffset = String(100 - (left / R.scoring.hot_clock) * 100);
+      $('rClockArc').style.strokeDashoffset = String(100 - (left / R.scoring.quick_until) * 100);
       $('rClock').classList.toggle('late', left < 1);
       setText('rClockNum', left > 0 ? left.toFixed(1) : '!');
     }

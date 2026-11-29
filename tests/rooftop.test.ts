@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { loadRawContent } from '../src/content/load';
 import { parsePlayContent } from '../src/play/content';
 import {
-  Run, RoundSim, STEP, checkRules, draftRound, friendNumber, friendsOf, idealPolicy, idealRb, isLit, makeGame, makeRound,
+  Run, RoundSim, STEP, checkRules, draftRound, friendNumber, friendsOf, hotClock, idealPolicy, idealRb, isLit, makeGame, makeRound,
   report, runRound, separation, sweepRooftop, tossKeys, unlocked, RB_ID,
   type Action, type Input, type Round,
 } from '../src/rooftop';
@@ -194,6 +195,30 @@ describe('Rooftop Run: the protection', () => {
       expect(run.missed).toBe(wins.filter((w) => w[1] <= res.release).length);
       expect(run.missed).toBeGreaterThan(0);
     } else expect(res?.kind).toBe('hit'); // he stood still too long: the rush got him first
+  });
+
+  it('the hot clock counts down from quick_until, and a catch scores quick points for each second left on it', () => {
+    const sc = g.r.scoring;
+    expect(hotClock(g, 0)).toBe(sc.quick_until);
+    expect(hotClock(g, 1)).toBeCloseTo(sc.quick_until - 1);
+    expect(hotClock(g, sc.quick_until + 1)).toBe(0);
+    // the first play of a run, played right: a catch, scored off the clock at release (first catch: streak 1)
+    const run = new Run(g, 7), policy = ideal();
+    run.callRb(idealRb(run.round)); run.snap();
+    while (run.phase === 'live') { const u = policy(run); if (u.action) run.act(u.action); run.step(u); }
+    const { result, points } = run.log[0]!;
+    expect(result.kind).toBe('catch');
+    const release = (result as { release: number }).release;
+    expect(hotClock(g, release)).toBeGreaterThan(0);
+    expect(points).toBeCloseTo((sc.delivery + sc.quick * hotClock(g, release)) * Math.min(sc.streak_cap, 1 + sc.streak_step));
+  });
+
+  it('every setting the HUD reads is in the rules (src/game/rooftop.js is plain JS, so typecheck does not see it)', () => {
+    const src = readFileSync(new URL('../src/game/rooftop.js', import.meta.url), 'utf8');
+    const paths = [...new Set([...src.matchAll(/(?<![\w.])R\.([a-z_]+(?:\.[a-z_]+)*)/g)].map((m) => m[1]!))];
+    expect(paths.length).toBeGreaterThan(5);
+    const at = (p: string) => p.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], g.r);
+    expect(paths.filter((p) => at(p) === undefined)).toEqual([]);
   });
 
   it('a toss into a watcher still on his friend is snatched and ends the run', () => {
