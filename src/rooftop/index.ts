@@ -146,6 +146,9 @@ export function separation(g: Game, f: Friend, t: number): number {
 }
 export const litAt = (g: Game) => g.r.friends.watcher.tight + g.r.friends.lit * (g.r.friends.watcher.open - g.r.friends.watcher.tight);
 export const isLit = (g: Game, f: Friend, t: number) => separation(g, f, t) >= litAt(g) - 1e-9;
+/** The hot clock: seconds left at time t (after the snap) before quick_until. A catch scores `quick` points for each
+ * second left at release; the HUD counts it down while he holds the package. */
+export const hotClock = (g: Game, t: number) => Math.max(0, g.r.scoring.quick_until - t);
 
 // ------------------------------------------------------------------ the play
 /** How wide his view is (degrees, across). */
@@ -664,7 +667,7 @@ export class Run {
       if (res.kind === 'catch') {
         this.streak++;
         this.deliveries++;
-        points = (sc.delivery + sc.quick * Math.max(0, sc.quick_until - res.release)) * this.multiplier;
+        points = (sc.delivery + sc.quick * hotClock(this.g, res.release)) * this.multiplier;
         this.add(points, this.streak > 1 ? `STREAK ×${this.multiplier.toFixed(2).replace(/\.?0+$/, '')}` : 'DELIVERED');
       } else if (res.kind === 'drop' || res.kind === 'dead') this.streak = 0;
       this.nearMisses += s.nearMisses;
