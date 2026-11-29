@@ -46,7 +46,7 @@ Cross-cutting: domain-specific processing speed, real-time decisions under time 
 - **Field (optional log):** the parent can record practice/game observations in the dashboard (pre-snap ID, handling pressure, sacks taken).
 
 ### 2.3 Non-goals for v1
-Multi-profile UI (the data model is ready, §14.7), App Store build, live AI of any kind, VR, camera-based movement tracking, commercial-grade art, online multiplayer, monetization, a custom domain.
+Multi-profile UI (the data model is ready, §14.7), App Store build, live AI of any kind, VR beyond the Quest page (owner, 2026-11-29: Rooftop Run on the Meta Quest, docs/plans/rooftop-vr.md), camera-based movement tracking, commercial-grade art, online multiplayer, monetization, a custom domain.
 
 ## 3. Users and roles
 
@@ -782,7 +782,7 @@ Each entry carries `reviewed: true|false`, `reviewer`, `reviewed_at`. Unreviewed
 - **Language and build:** TypeScript (strict), Vite.
 - **UI:** React for menus, HUD and overlays.
 - **Field rendering:** a 2D WebGL renderer (PixiJS) that draws the scene through our own natural-lens projection (§7.5–7.6). It feels 3D without a 3D engine and stays light on the older iPad. The same renderer draws the top-down view for Learn and Breakdown.
-  - True 3D (three.js / WebXR) only if a VR mode is built later.
+  - True 3D (three.js / WebXR) only for the VR mode: the Quest page (`src/quest`, owner 2026-11-29, docs/plans/rooftop-vr.md) draws Rooftop Run in VR from the same engine. The iPad renderer stays 2D.
 - **Engine:** pure TypeScript with no rendering or DOM dependencies, fully unit-testable.
 - **Libraries:** Zod (content schemas); Dexie / IndexedDB (offline store); Supabase JS (sync, auth); vite-plugin-pwa (service worker, manifest).
 - **Tooling:** Vitest; Playwright (end-to-end smoke tests in the pre-installed Chromium); ESLint + Prettier.
@@ -1005,6 +1005,7 @@ Every phase ends with an **owner playtest checkpoint on the iPad** (via the Netl
 | Build order | Wireframes → Football Bible → playable slice (Shell Game first, on the content we have; then Bubble) → backend → remaining drills. Changed 2026-10-26 at the owner's request |
 | Bubble v1 | Its own Pocket workout. Live movement (pad under the right thumb, throw / run / throw-away under the left). Grades the pocket first: the move (best / admissible / wrong), its timing, the sack, the ball out legally and on time; a throw to any open receiver counts until the read engine is fixed (docs/plans/read-engine.md). Rep types: clean pocket, edge speed rush, interior push (Youth); plus full collapse, blitz picked up and not picked up (JV). Stunts, coverage sacks, all-out blitz, designed movement and audio come next. Owner, 2026-10-28 |
 | Rooftop Run | Replaces Pocket Instinct (owner, 2026-10-31; docs/plans/rooftop.md): the Pocket workout becomes a non-football game that trains the same instincts. A courier on neon rooftops, first person, dodges hunter drones (cut when one locks on) and tosses packages to friends whose lanterns light (fixed shape buttons, Y U I O P, click, game controller). Hooks: near misses, a streak that lights up the city and the music, rooftop jumps, a best-run ghost and unlockable looks. A hit or a snatched package ends the run. |
+| Rooftop Run in VR | Owner, 2026-11-29 (docs/plans/rooftop-vr.md): VR comes in early, Rooftop Run first, on Sahar's Meta Quest 2 as its own page (`/quest/`, `src/quest`). Same engine, rules and settings as the iPad, drawn in true 3D with three.js/WebXR; he moves with thumbstick flicks (one flick, one step), not his feet, and tosses by pointing at a lantern and pulling the trigger. The iPad game and its 2D renderer are unchanged. The routine game in VR comes later, after the owner has played this |
 | Pocket Instinct (scrapped) | Replaced the Bubble Pocket workout (owner, 2026-10-29; docs/plans/instinct.md): an endless survival run of snaps from his eyes. He dodges hitters (rush patterns from the pocket rules) with the pad and throws to allies who come open in windows with fixed shape buttons (keyboard, mouse click and game controller on desktop). The run ends on a hit or an interception; score = hang time (hot clock 3 s per ball) x a completion multiplier; the level ramps every few snaps. Players drawn a bit more realistic (pads, stripe, mask). |
 | Routine game | One rep per play: the play call (huddle, top-down; not shown again after he breaks the huddle) → pre-snap routine at the line on a clock, no play checks, up to 2 route changes → snap → freeze 1 s after the snap: name the coverage, then throw to a receiver, keep it and run, or throw it away → Breakdown. Replaces the first Shell Game slice. Owner, 2026-10-26 |
 | Handedness | Left-handed; rules expressed by throwing-hand side |
@@ -1017,7 +1018,7 @@ Every phase ends with an **owner playtest checkpoint on the iPad** (via the Netl
 | Views | His eyes (natural lens, about 100°, true perspective) in every drill at every tier; top-down only in Learn and Breakdown |
 | Eyes | Pre-snap scan by look left / right; at the snap the view turns to his chosen read; swipe to look elsewhere; always shown and taught (§7.5) |
 | Movement | Every post-snap position computed from alignment + path + speed profile + time; routes as waypoints; no hand placement (§6.13) |
-| Renderer | 2D WebGL (PixiJS) with a custom natural-lens projection; true 3D only for a future VR mode. The first slice draws with Canvas 2D (the approved style frame's renderer); move to PixiJS if the iPad performance test needs it |
+| Renderer | 2D WebGL (PixiJS) with a custom natural-lens projection; true 3D only for the VR mode (the Quest page, three.js). The first slice draws with Canvas 2D (the approved style frame's renderer); move to PixiJS if the iPad performance test needs it |
 | Look | B, coaching board: muted field, orange-outlined defenders, see-through blue offense (§15.1) |
 | Players | 3D puppets of about 15 joints drawn as flat shapes; poses stored as content (§14.3) |
 | Information policy | Difficulty never removes information |

@@ -51,6 +51,12 @@ a screenshot before it is pushed.
   from the palette above, shading instead of outlines, a pre-rendered stadium panorama that turns with his head,
   light towers with glow, turf stripes and grain, soft contact shadows, a vignette, and the effects below.
 
+**The Quest page (owner, 2026-11-29: Rooftop Run in VR, docs/plans/rooftop-vr.md)** is the one place with a 3D engine:
+three.js/WebXR, because a headset needs true stereo 3D. Same rules otherwise: everything drawn in code (no bought or
+generated models), the same palette and cues as the iPad (gold lantern, red lock-on, cyan hunt, see-through blue
+allies), and comfort first: no camera shake or flying camera in VR (a hit flashes red and buzzes the controllers; the
+leap to the next roof is a quick fade).
+
 ## Performance (PRD §14.5)
 - 60 fps on the 2020 iPad: the stadium, vignette and grain are drawn once per screen size and reused every frame;
   per-frame gradients only for players, helmets and shadows.
