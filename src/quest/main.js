@@ -80,7 +80,15 @@ function headPose() {
 // ------------------------------------------------------------------ the run
 let run = null, started = false, reportShown = false, acc = 0, last = performance.now();
 let policy = null, policySim = null, preT = 0, guided = true, ghost = null, rep = null;
-const fx = { wallFade: -9, roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 };
+const fx = { wallFade: -9, boardAt: -9, roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 };
+/** Effect times are on the game clock, which starts again at 0 with every run: forget the last run's. */
+const resetFx = () => Object.assign(fx, { roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 });
+/** How far into an effect we are (0 to 1), or -1 when it isn't running now. */
+const ago = (t, t0, length) => (t >= t0 && t - t0 < length ? (t - t0) / length : -1);
+/** A board button (start, run again, leave) ignores presses this long after it appears, so a trigger pulled
+ * in the last moment of a run can't skip the run report. */
+const BOARD_GUARD = 0.8;
+const wall = () => performance.now() / 1000;
 const taps = [];
 
 function newRun() {
@@ -93,6 +101,7 @@ function newRun() {
   const un = unlocked(G, st.best || 0);
   world.setLook((un.jackets.find((u) => u.id === st.jacket) || un.jackets[0]).color, (un.trails.find((u) => u.id === st.trail) || un.trails[0]).color);
   started = false; reportShown = false; acc = 0; taps.length = 0;
+  resetFx();
   newRound();
   fx.roundT = -9;
 }
@@ -105,7 +114,16 @@ function go() {
   preT = run.clock;
   last = performance.now(); acc = 0;
 }
-function again() { newRun(); go(); }
+function again() { newRun(); fx.wallFade = wall(); go(); }
+function leave() { renderer.xr.getSession()?.end(); }
+/** The board in front of him: 'start' (in VR, before a run), 'report' (after one) or null while he plays. */
+const boardKind = () => (!renderer.xr.isPresenting ? null : reportShown ? 'report' : !started ? 'start' : null);
+let lastBoard = null;
+function pressBoard(id) {
+  if (!boardKind() || wall() - fx.boardAt < BOARD_GUARD) return;
+  if (id === 'primary') { if (reportShown) again(); else go(); }
+  if (id === 'secondary') leave();
+}
 function snapNow() {
   if (!run || run.phase !== 'pre' || !started) return;
   run.snap(); pulseAll(0.25, 40); audio.snap();
@@ -152,15 +170,16 @@ function finish() {
     : rep.endBy === 'free' ? 'A free drone got you. Nobody blocked it: get the ball out fast, or keep your wingman in on it.'
     : rep.end === 'hit' ? 'An inside drone got you. When it turns red, step off its line.' : '';
   reportShown = true; started = false;
+  fx.boardAt = wall();
   renderStatus();
 }
 
 // ------------------------------------------------------------------ input: thumbstick flicks, trigger, A/B
 function onTrigger(c) {
   if (!renderer.xr.isPresenting) return;
-  if (reportShown) { again(); return; }
-  if (!started) { go(); return; }
   const { o: ro, d: rd } = rayOf(c);
+  if (boardKind()) { const id = world.buttonAt(ro, rd); if (id) { pulse(c, 0.3, 30); pressBoard(id); } return; }
+  if (!started) return;
   if (run.phase === 'pre') {
     // before the snap: point at a back-row drone to keep his wingman in on it (again to send him out)
     const id = aimPick(ro, rd, world.threatTargets(run, preT), 14);
@@ -180,9 +199,9 @@ function pollControllers() {
     const step = c.flick(gp.axes[2] || 0, gp.axes[3] || 0);
     if (step && started && run.phase === 'live' && taps.length < 6) taps.push(step);
     const now = gp.buttons.map((b) => b.pressed);
-    // A or X: start / run again; B or Y on the run report: leave VR
-    if (now[4] && !c.down[4]) { if (reportShown) again(); else if (!started) go(); }
-    if (now[5] && !c.down[5] && reportShown) renderer.xr.getSession()?.end();
+    // on the board: A or X is start / run again, B or Y leaves VR
+    if (now[4] && !c.down[4]) pressBoard('primary');
+    if (now[5] && !c.down[5]) pressBoard('secondary');
     c.down = now;
   }
 }
@@ -224,7 +243,10 @@ renderer.setAnimationLoop(() => {
 function frame(dt) {
   const t = run.clock;
   // what each controller points at (the friend he'd toss to, or the drone his wingman would take)
-  let aimFriend = null, aimThreat = null;
+  let aimFriend = null, aimThreat = null, hoverButton = null;
+  const board = boardKind();
+  if (board !== lastBoard) { lastBoard = board; if (board) fx.boardAt = Math.max(fx.boardAt, wall() - (board === 'start' ? BOARD_GUARD : 0)); }
+  if (board) for (const c of ctrls) { if (!c.source || hoverButton) continue; const { o: ro, d: rd } = rayOf(c); hoverButton = world.buttonAt(ro, rd); }
   if (renderer.xr.isPresenting && started) {
     const order = [throwing(), ...ctrls].filter((c, i, a) => c && c.source && a.indexOf(c) === i);
     for (const c of order) {
@@ -236,11 +258,14 @@ function frame(dt) {
   // full-view flashes: dark for the leap to the next roof (and while the next play is dealt), red on a hit, warm on a catch
   let fade = 0;
   if (run.phase === 'jump') fade = Math.min(1, Math.max(0, (run.phaseT - (R.beats.jump - 0.55)) / 0.4));
-  fade = Math.max(fade, 1 - Math.min(1, (t - fx.roundT) / 0.45));
-  // stepping into VR: fade in on the real clock (the game clock waits for the trigger)
-  fade = Math.max(fade, 1 - Math.min(1, (performance.now() / 1000 - fx.wallFade) / 0.6));
-  const hitA = started || run.phase === 'over' ? Math.max(0, 0.55 * (1 - (t - fx.hitT) / 0.6)) : 0;
-  const catchA = Math.max(0, 0.12 * (1 - (t - fx.catchT) / 0.4));
+  const roundIn = ago(t, fx.roundT, 0.45);
+  if (roundIn >= 0) fade = Math.max(fade, 1 - roundIn);
+  // stepping into VR or starting again: fade in on the real clock (the game clock waits for the trigger)
+  const wallIn = ago(wall(), fx.wallFade, 0.6);
+  if (wallIn >= 0) fade = Math.max(fade, 1 - wallIn);
+  const hitU = ago(t, fx.hitT, 0.6), catchU = ago(t, fx.catchT, 0.4);
+  const hitA = hitU >= 0 && (started || run.phase === 'over') ? 0.55 * (1 - hitU) : 0;
+  const catchA = catchU >= 0 ? 0.12 * (1 - catchU) : 0;
   const flash = fade > 0.001 ? { color: 0x000000, opacity: fade } : hitA > 0 ? { color: 0xff1e3c, opacity: hitA } : { color: 0xffbe78, opacity: catchA };
   const nm = t - fx.nearT;
   const nearMiss = nm >= 0 && nm < 0.3 ? { side: fx.nearSide, a: 0.6 * (1 - nm / 0.3) } : null;
@@ -249,9 +274,12 @@ function frame(dt) {
   if (tc) { tc.grip.updateWorldMatrix(true, false); handPos = new THREE.Vector3().setFromMatrixPosition(tc.grip.matrixWorld); }
   // on a flat screen (before VR, or ?autoplay on a computer) the view sways a little so the city reads as 3D
   if (!renderer.xr.isPresenting) world.camera.rotation.set(-0.05, started ? 0 : Math.sin(performance.now() / 4000) * 0.25, 0);
-  const unseen = world.update(run, { t, dt, preT, started, aimFriend, aimThreat, holdHand: tc ? tc.grip : null, handPos, flash, nearMiss, presenting: renderer.xr.isPresenting });
+  const unseen = world.update(run, { t, dt, preT, started, aimFriend, aimThreat, holdHand: tc ? tc.grip : null, handPos, flash, nearMiss, presenting: renderer.xr.isPresenting, board: !!board });
   for (const u of unseen) audio.buzz(u.side, u.near);
   panels();
+  // the buttons wake up once the guard has passed, so he sees when a press will count
+  const armed = board && wall() - fx.boardAt >= BOARD_GUARD;
+  world.setButtons(board ? { primary: board === 'report' ? 'RUN AGAIN' : 'START', secondary: 'LEAVE VR' } : null, armed ? hoverButton : null);
 }
 
 // ------------------------------------------------------------------ panels in the world
@@ -288,11 +316,11 @@ function panels() {
       const t = run.round.threats.find((x) => x.id === run.rb);
       small = t ? 'Your wingman stays in on that drone. Point and pull the trigger again to send him out.'
         : run.round.threats.length ? 'Wingman breaks out. Point at a back-row drone and pull the trigger to keep him in on it.' : '';
-    } else if (run.pop && run.clock - fx.popT < 0.9) {
+    } else if (run.pop && ago(run.clock, fx.popT, 0.9) >= 0) {
       big = `${run.pop.points >= 0 ? '+' : ''}${run.pop.points}  ${run.pop.label}`; kind = run.pop.points < 0 ? 'lock' : 'gold';
-    } else if (run.clock - fx.levelT < 1.2) {
+    } else if (ago(run.clock, fx.levelT, 1.2) >= 0) {
       big = `LEVEL ${fx.level}`; kind = 'gold';
-    } else if (run.phase !== 'pre' && run.clock - fx.deadT < 1.2) {
+    } else if (run.phase !== 'pre' && ago(run.clock, fx.deadT, 1.2) >= 0) {
       big = 'NOBODY OPEN'; small = 'every lantern went out: toss sooner'; kind = 'warn';
     } else if (guided && run.phase === 'live') {
       const loose = live(s), lit = holding && s.friends.find((f) => isLit(G, f, s.t));
@@ -324,23 +352,23 @@ function panels() {
     P.board.draw(`start|${best}`, (x, w, h) => {
       board(x, w, h);
       x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillStyle = '#FF4FB8'; x.font = `900 ${h * 0.12}px ${FONT}`; x.fillText('ROOFTOP RUN', w / 2, h * 0.13);
-      x.fillStyle = 'rgba(255,255,255,0.8)'; x.font = `700 ${h * 0.05}px ${FONT}`; x.fillText(best ? `Best ${best.toLocaleString()}` : 'First run', w / 2, h * 0.24);
+      x.fillStyle = '#FF4FB8'; x.font = `900 ${h * 0.11}px ${FONT}`; x.fillText('ROOFTOP RUN', w / 2, h * 0.11);
+      x.fillStyle = 'rgba(255,255,255,0.8)'; x.font = `700 ${h * 0.045}px ${FONT}`; x.fillText(best ? `Best ${best.toLocaleString()}` : 'First run', w / 2, h * 0.21);
       const rows = [['Flick a stick', 'one step'], ['Point + trigger', 'toss to a gold lantern'], ['Before the snap', 'point at a back drone: wingman stays in'], ['Red drone', 'step off its line'], ['Edge coming around', 'step UP']];
       rows.forEach(([a, b], i) => {
-        const y = h * (0.36 + i * 0.09);
-        x.textAlign = 'right'; x.fillStyle = '#FFD84D'; fit(x, a, w * 0.36, h * 0.058, 800); x.fillText(a, w * 0.42, y);
-        x.textAlign = 'left'; x.fillStyle = '#FFFFFF'; fit(x, b, w * 0.5, h * 0.056, 600); x.fillText(b, w * 0.45, y);
+        const y = h * (0.31 + i * 0.08);
+        x.textAlign = 'right'; x.fillStyle = '#FFD84D'; fit(x, a, w * 0.36, h * 0.052, 800); x.fillText(a, w * 0.42, y);
+        x.textAlign = 'left'; x.fillStyle = '#FFFFFF'; fit(x, b, w * 0.5, h * 0.05, 600); x.fillText(b, w * 0.45, y);
       });
-      x.textAlign = 'center'; x.fillStyle = '#3FE0FF'; x.font = `800 ${h * 0.07}px ${FONT}`; x.fillText('Pull the trigger to start', w / 2, h * 0.87);
+      x.textAlign = 'center'; x.fillStyle = 'rgba(214,226,255,0.85)'; x.font = `600 ${h * 0.038}px ${FONT}`; x.fillText('Point at a button and pull the trigger', w / 2, h * 0.73);
     });
   } else if (reportShown && rep) {
     P.board.draw(`report|${run.score}`, (x, w, h) => {
       board(x, w, h);
       x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillStyle = rep.newBest ? '#FFD84D' : '#FFFFFF'; x.font = `800 ${h * 0.06}px ${FONT}`; x.fillText(rep.newBest ? 'New best run!' : 'Run over', w / 2, h * 0.09);
-      x.fillStyle = '#FFFFFF'; x.font = `900 ${h * 0.13}px ${FONT}`; x.fillText(run.score.toLocaleString(), w / 2, h * 0.2);
-      x.fillStyle = 'rgba(255,255,255,0.7)'; x.font = `600 ${h * 0.04}px ${FONT}`; x.fillText(rep.newBest ? `Your best is now ${run.score.toLocaleString()}` : `Best ${rep.best.toLocaleString()}`, w / 2, h * 0.29);
+      x.fillStyle = rep.newBest ? '#FFD84D' : '#FFFFFF'; x.font = `800 ${h * 0.055}px ${FONT}`; x.fillText(rep.newBest ? 'New best run!' : 'Run over', w / 2, h * 0.075);
+      x.fillStyle = '#FFFFFF'; x.font = `900 ${h * 0.11}px ${FONT}`; x.fillText(run.score.toLocaleString(), w / 2, h * 0.165);
+      x.fillStyle = 'rgba(255,255,255,0.7)'; x.font = `600 ${h * 0.036}px ${FONT}`; x.fillText(rep.newBest ? `Your best is now ${run.score.toLocaleString()}` : `Best ${rep.best.toLocaleString()}`, w / 2, h * 0.24);
       const rows = [
         ['Deliveries', `${rep.deliveries} · level ${rep.level}`], ['Near misses', String(rep.nearMisses)], ['Last-second dodges', String(rep.clutches)],
         ['Drones dodged', `${rep.dodged} · edges beaten ${rep.edges}`], ['Missed lanterns', String(rep.missed)],
@@ -348,15 +376,14 @@ function panels() {
         ['Blind side', `${rep.bySide.off.caught} of ${rep.bySide.off.lit} lanterns`], ['Throwing side', `${rep.bySide.throwing.caught} of ${rep.bySide.throwing.lit} lanterns`],
       ];
       rows.forEach(([a, b], i) => {
-        const y = h * (0.36 + i * 0.056);
-        x.textAlign = 'left'; x.fillStyle = 'rgba(255,255,255,0.75)'; x.font = `600 ${h * 0.042}px ${FONT}`; x.fillText(a, w * 0.12, y);
-        x.textAlign = 'right'; x.fillStyle = '#FFFFFF'; x.font = `800 ${h * 0.042}px ${FONT}`; x.fillText(b, w * 0.88, y);
+        const y = h * (0.31 + i * 0.047);
+        x.textAlign = 'left'; x.fillStyle = 'rgba(255,255,255,0.75)'; x.font = `600 ${h * 0.037}px ${FONT}`; x.fillText(a, w * 0.12, y);
+        x.textAlign = 'right'; x.fillStyle = '#FFFFFF'; x.font = `800 ${h * 0.037}px ${FONT}`; x.fillText(b, w * 0.88, y);
       });
-      let y = h * (0.36 + rows.length * 0.056) + h * 0.02;
+      let y = h * (0.31 + rows.length * 0.047) + h * 0.015;
       x.textAlign = 'center';
-      if (rep.tip) { x.fillStyle = '#FFD84D'; x.font = `600 ${h * 0.034}px ${FONT}`; wrap(x, rep.tip, w / 2, y, w * 0.76, h * 0.042); y += h * 0.09; }
-      if (rep.fresh.length) { x.fillStyle = '#7EE2A8'; x.font = `800 ${h * 0.036}px ${FONT}`; x.fillText(`Unlocked: ${rep.fresh.join(', ')}`, w / 2, y); }
-      x.fillStyle = '#3FE0FF'; x.font = `800 ${h * 0.045}px ${FONT}`; x.fillText('Trigger or A: run again   ·   B: leave VR', w / 2, h * 0.93);
+      if (rep.tip) { x.fillStyle = '#FFD84D'; x.font = `600 ${h * 0.031}px ${FONT}`; wrap(x, rep.tip, w / 2, y, w * 0.8, h * 0.038); y += h * 0.08; }
+      if (rep.fresh.length) { x.fillStyle = '#7EE2A8'; x.font = `800 ${h * 0.032}px ${FONT}`; x.fillText(`Unlocked: ${rep.fresh.join(', ')}`, w / 2, y); }
     });
   } else P.board.draw('off', null);
 }

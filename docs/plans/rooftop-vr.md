@@ -22,7 +22,7 @@ so every PR's Netlify deploy preview opens straight in the Quest Browser. No app
 | Step | Flick either thumbstick: one flick, one step (stronger axis wins); the stick comes back before the next. Same as the game controller on the iPad. |
 | Toss | Point at a friend and pull the trigger (aim is generous: 12 degrees). The friend he points at gets a white ring and tag. |
 | Wingman call | Before the snap: point at a back-row drone and pull the trigger; again to send the wingman out. |
-| Start / again | Trigger or A/X. On the run report, B/Y leaves VR. |
+| Start / again / leave | The start card and the run report have buttons: point at START (or RUN AGAIN) or LEAVE VR and pull the trigger, or press A/X (start, run again) or B/Y (leave). A trigger pulled anywhere else does nothing, and the run report ignores presses for 0.8 s, so a trigger pulled in the last moment of a run can't skip it. |
 
 He moves with the stick, not his feet: walking around a living room chasing drones isn't safe, and the game decides
 where he is. His real head turns and leans; his feet stay put. Hand tracking isn't used (the stick is needed).

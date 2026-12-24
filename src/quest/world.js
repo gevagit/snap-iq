@@ -464,11 +464,41 @@ export function createWorld(renderer, G) {
   flash.renderOrder = 100; camera.add(flash);
 
   // ---------------- panels in the world: the score bug, the call-outs, and the board (start and run report)
-  const scorePanel = makePanel(1.5, 0.22), callPanel = makePanel(1.9, 0.5), boardPanel = makePanel(2.0, 1.35);
+  const scorePanel = makePanel(1.5, 0.22), callPanel = makePanel(1.9, 0.5), boardPanel = makePanel(2.0, 1.5);
   scorePanel.mesh.position.set(0, 2.7, -3.4);
   callPanel.mesh.position.set(0, 2.25, -3.4);
   boardPanel.mesh.position.set(0, 1.45, -1.9);
   scene.add(scorePanel.mesh, callPanel.mesh, boardPanel.mesh);
+
+  // the board's two buttons (start / run again, and leave VR): he points at one and pulls the trigger
+  const buttons = { primary: makePanel(0.82, 0.2), secondary: makePanel(0.62, 0.2) };
+  buttons.primary.mesh.position.set(-0.38, -0.58, 0.01);
+  buttons.secondary.mesh.position.set(0.47, -0.58, 0.01);
+  for (const [id, b] of Object.entries(buttons)) { b.mesh.renderOrder = 21; b.mesh.userData.button = id; b.mesh.visible = false; boardPanel.mesh.add(b.mesh); }
+  /** Draw the buttons: labels (or null to hide them), and which one a controller points at. */
+  function setButtons(labels, hover) {
+    for (const [id, b] of Object.entries(buttons)) {
+      const label = labels && labels[id];
+      const on = hover === id, primary = id === 'primary';
+      b.draw(label ? `${label}|${on}` : 'off', label ? (x, w, h) => {
+        x.fillStyle = on ? (primary ? '#3FE0FF' : '#FFFFFF') : primary ? 'rgba(63,224,255,0.22)' : 'rgba(255,255,255,0.1)';
+        roundRect(x, 6, 6, w - 12, h - 12, (h - 12) / 2); x.fill();
+        x.strokeStyle = primary ? '#3FE0FF' : 'rgba(255,255,255,0.75)'; x.lineWidth = 6; x.stroke();
+        x.fillStyle = on ? '#120A26' : '#FFFFFF';
+        x.font = `800 ${h * 0.42}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillText(label, w / 2, h / 2 + 3);
+      } : null);
+    }
+  }
+  const buttonRay = new THREE.Raycaster();
+  /** Which board button a ray points at ('primary', 'secondary' or null). */
+  function buttonAt(origin, dir) {
+    const live = Object.values(buttons).filter((b) => b.mesh.visible && boardPanel.mesh.visible).map((b) => b.mesh);
+    if (!live.length) return null;
+    buttonRay.set(origin, dir);
+    const hit = buttonRay.intersectObjects(live, false)[0];
+    return hit ? hit.object.userData.button : null;
+  }
 
   // ------------------------------------------------------------------ a new play
   function newRound(run) {
@@ -708,7 +738,7 @@ export function createWorld(renderer, G) {
     }
 
     // lasers: only while there is something to point at
-    for (const l of lasers) l.visible = ui.presenting && (phase === 'live' ? holding : phase === 'pre' && ui.started);
+    for (const l of lasers) l.visible = ui.presenting && (ui.board || (phase === 'live' ? holding : phase === 'pre' && ui.started));
 
     // drones he can't see: a glow building at that edge of his view (and their buzz in that ear, from the caller)
     let left = 0, right = 0, flickL = 1, flickR = 1;
@@ -740,5 +770,5 @@ export function createWorld(renderer, G) {
     camera.updateProjectionMatrix();
   }
 
-  return { scene, rig, camera, newRound, update, attachHands, setLook, friendTargets, threatTargets, resize, panels: { score: scorePanel, call: callPanel, board: boardPanel }, lasers };
+  return { scene, rig, camera, newRound, update, attachHands, setLook, friendTargets, threatTargets, resize, panels: { score: scorePanel, call: callPanel, board: boardPanel }, lasers, setButtons, buttonAt };
 }
