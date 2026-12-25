@@ -294,6 +294,21 @@ export function createWorld(renderer, G) {
     return g;
   }
   const roof = makeRoof(), nextRoof = makeRoof();
+  // his spot (body mode): a ring at his feet where every play starts, in his room (the rig), and a faint pocket around
+  // it: the room he has to move in
+  const spotRing = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.33, 48).rotateX(-Math.PI / 2), additive(HUNT, 0.75));
+  const pocketRing = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.1, 64).rotateX(-Math.PI / 2), additive(HUNT, 0.18));
+  spotRing.position.y = 0.015; pocketRing.position.y = 0.014;
+  spotRing.visible = pocketRing.visible = false;
+  rig.add(spotRing, pocketRing);
+  // off his spot before the snap: a gold arrow in front of him, pointing back to it
+  const arrowShape = new THREE.Shape();
+  arrowShape.moveTo(0, 0.32); arrowShape.lineTo(0.2, 0.08); arrowShape.lineTo(0.07, 0.08); arrowShape.lineTo(0.07, -0.25);
+  arrowShape.lineTo(-0.07, -0.25); arrowShape.lineTo(-0.07, 0.08); arrowShape.lineTo(-0.2, 0.08); arrowShape.closePath();
+  const spotArrow = new THREE.Mesh(new THREE.ShapeGeometry(arrowShape).rotateX(-Math.PI / 2), additive(GOLD, 0.9));
+  spotArrow.material.side = THREE.DoubleSide;
+  spotArrow.visible = false;
+  scene.add(spotArrow);
   nextRoof.position.z = -D;
   scene.add(roof, nextRoof);
 
@@ -553,7 +568,30 @@ export function createWorld(renderer, G) {
    */
   function update(run, ui) {
     const s = run.sim, t = ui.t, phase = run.phase;
-    rig.position.set(s.x, 0, -s.z);
+    // body mode: the rig is his room, anchored at his spot (he walks inside it); otherwise it carries him
+    const rp = ui.rig || s;
+    rig.position.set(rp.x, 0, -rp.z);
+    spotRing.visible = pocketRing.visible = !!ui.spot;
+    spotArrow.visible = false;
+    if (ui.spot) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 6);
+      spotRing.material.color.set(ui.spot.warn ? GOLD : HUNT);
+      spotRing.material.opacity = ui.spot.warn ? 0.6 + 0.4 * pulse : phase === 'pre' ? 0.75 : 0.35;
+      if (ui.spot.warn) {
+        // at his waist, 1.2 m ahead of where he looks (in view without looking down), pointing at his spot
+        camera.updateWorldMatrix(true, false);
+        const hp = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+        const fw = new THREE.Vector3(0, 0, -1).transformDirection(camera.matrixWorld).setY(0);
+        if (fw.lengthSq() < 1e-6) fw.set(0, 0, -1);
+        fw.normalize();
+        spotArrow.position.set(hp.x + fw.x * 1.2, 0.9, hp.z + fw.z * 1.2);
+        const to = new THREE.Vector3(rig.position.x - spotArrow.position.x, 0, rig.position.z - spotArrow.position.z);
+        // the arrow's tip is local -z after the flat rotation; turn it toward his spot
+        spotArrow.rotation.set(0, Math.atan2(-to.x, -to.z), 0);
+        spotArrow.material.opacity = 0.55 + 0.45 * pulse;
+        spotArrow.visible = true;
+      }
+    }
     camera.updateWorldMatrix(true, false);
     head.setFromMatrixPosition(camera.matrixWorld);
     headDir.set(0, 0, -1).transformDirection(camera.matrixWorld);

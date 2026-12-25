@@ -19,13 +19,24 @@ so every PR's Netlify deploy preview opens straight in the Quest Browser. No app
 ## Controls (Quest Touch controllers)
 | Do | How |
 |---|---|
-| Step | Flick either thumbstick: one flick, one step (stronger axis wins); the stick comes back before the next. Same as the game controller on the iPad. |
+| Move | His own legs and body (owner, 2026-12-24: the stick doesn't build a QB's instincts). The headset's position is where he is on the roof: slide off a red drone's line, step up from an edge. Leaning counts. The thumbsticks do nothing. |
 | Toss | Point at a friend and pull the trigger (aim is generous: 12 degrees). The friend he points at gets a white ring and tag. |
 | Wingman call | Before the snap: point at a back-row drone and pull the trigger; again to send the wingman out. |
 | Start / again / leave | The start card and the run report have buttons: point at START (or RUN AGAIN) or LEAVE VR and pull the trigger, or press A/X (start, run again) or B/Y (leave). A trigger pulled anywhere else does nothing, and the run report ignores presses for 0.8 s, so a trigger pulled in the last moment of a run can't skip it. |
 
-He moves with the stick, not his feet: walking around a living room chasing drones isn't safe, and the game decides
-where he is. His real head turns and leans; his feet stay put. Hand tracking isn't used (the stick is needed).
+**His room is the pocket.** The world is fixed to his room: where he stood when he stepped into VR is his spot, the
+start of every play (`courier.start`), marked by a ring at his feet, with a faint ring 1.1 m out around it (the room he
+has to move in). His head's position from his spot is where he is on the roof (`Input.at` in `src/rooftop`, which
+replaces taps; the game only keeps him on his roof). Before a snap, if he is more than 0.35 m off his spot, the
+countdown panel says STEP BACK TO YOUR SPOT in gold and a gold arrow in front of him points back to it. He needs a
+clear space of about 2 x 2 m with the Quest boundary set up, and stands in the middle before Enter VR (the Quest's own
+recentre moves his spot). Hand tracking isn't used: the controllers toss.
+
+**To tune after he plays (open):** the drone timings in `content/rooftop/rules.yaml` were set for thumb taps, where a
+step of 0.9 m takes about 0.15 s; real feet are slower. The fairness check (every play can be completed by the right
+play, `npm run validate`) still assumes taps. Level 1 leaves about 0.6 s to get 0.6 m off a locked-on drone's line,
+which a person can do; the top levels leave about 0.35 s, which feet may not. The owner notes which levels feel
+impossible and we tune: a VR-only timing block in `rules.yaml`, and a fairness check with a body-speed mover.
 
 ## What carries over from the iPad, and what VR changes
 - Cues keep their colours and shapes: gold lantern + gold tag, red lock-on eye + thick ring + a dashed red line on the
@@ -51,8 +62,10 @@ where he is. His real head turns and leans; his feet stay put. Hand tracking isn
 ## Testing without the headset
 - `/quest/?emulate` (or `?emulate=quest3`) loads Meta's IWER emulator: a pretend Quest with a control panel for the
   head and controllers. It is a separate chunk, so players never download it.
-- `/quest/?autoplay=1` (with or without `?emulate`) plays the right play by itself; `&seed=N` fixes the run.
-- Unit tests (`tests/quest.test.ts`): the flick, the aim pick, the ear a drone is in.
+- `/quest/?autoplay=1` (with or without `?emulate`) plays the right play by itself with taps; `&seed=N` fixes the run.
+- In the emulator, move the pretend head with `xrDevice.remote.dispatch('set_transform', { device: 'headset', position })`.
+- Unit tests: `tests/quest.test.ts` (the aim pick, the ear a drone is in) and `tests/rooftop.test.ts` (his body
+  moves him; a body that moves like the right play gets through plays where standing still gets him hit).
 
 ## Later
 - The pre-snap routine in VR (life-size field, the scan as a real head turn), after the owner has played this.

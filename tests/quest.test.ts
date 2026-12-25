@@ -1,22 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { aimPick, createFlick, earOf } from '../src/quest/controls';
+import { aimPick, earOf } from '../src/quest/controls';
 
 describe('Quest controls (Rooftop Run in VR)', () => {
-  it('one flick is one step; the stick must come back before the next', () => {
-    const flick = createFlick();
-    expect(flick(0.2, 0)).toBeNull(); // resting
-    expect(flick(0.5, 0)).toBeNull(); // not far enough yet
-    expect(flick(0.9, 0)).toEqual({ x: 1, z: 0 });
-    expect(flick(1, 0)).toBeNull(); // held: no more steps
-    expect(flick(0, -1)).toBeNull(); // swung round without coming back: still no step
-    expect(flick(0.1, 0.1)).toBeNull(); // back to rest
-    expect(flick(0, -0.8)).toEqual({ x: 0, z: 1 }); // stick up is a step ahead
-    flick(0, 0);
-    expect(flick(-0.7, 0.3)).toEqual({ x: -1, z: 0 }); // the stronger axis wins
-    flick(0, 0);
-    expect(flick(0.2, 0.75)).toEqual({ x: 0, z: -1 }); // down is a step back
-  });
-
   it('picks the friend he points at, generously, and nobody when he points away', () => {
     const friends = [
       { id: 'A', x: -8, y: 1, z: -15 },

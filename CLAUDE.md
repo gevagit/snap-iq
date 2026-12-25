@@ -12,7 +12,7 @@ SNAP IQ is an iPad web game (PWA) that trains a left-handed youth QB's pre-snap 
 
 ## Engine rules
 - Deterministic: no `Math.random` in engine code; use the seeded RNG. Same scenario + seed ⇒ same result.
-- No live AI or network calls during gameplay. No speech recognition; input is touch or gamepad only (on the Quest: its controllers).
+- No live AI or network calls during gameplay. No speech recognition; input is touch or gamepad only (on the Quest: his own body moves him, the controllers toss).
 - Target device is an older iPad (about 2020); keep rendering within the PRD §14.5 budget. The Quest page targets a Meta Quest 2 at 72 fps or more (budget in docs/plans/rooftop-vr.md) and never adds weight to the iPad bundle.
 - Pocket and footwork logic uses throwing-hand side / off-hand side, never hard-coded left/right.
 - Never hand-place post-snap positions. They come from the movement model (PRD §6.13): alignment + route waypoints or landmark path + speed profile + time. The reachability invariant (§6.11) must pass.

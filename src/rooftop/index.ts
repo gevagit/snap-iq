@@ -232,8 +232,13 @@ export function draftRound(g: Game, level: number, seed: number): Round {
 
 // ------------------------------------------------------------------ one play, live
 /** One tap moves him one step: x across (-1 left, +1 right), z ahead (+1) or back (-1); a sharper flick (power above
- * 1) is a longer, faster step. No tap: he stays where his taps put him. */
-export interface Input { tap?: { x: number; z: number; power?: number } }
+ * 1) is a longer, faster step. No tap: he stays where his taps put him.
+ * `at` (the Quest page, owner 2026-12-24: legs and body, not a stick): where his body is on the roof right now, from
+ * the headset. It replaces taps: he moves himself, and the game only keeps him on his roof. */
+export interface Input { tap?: { x: number; z: number; power?: number }; at?: { x: number; z: number } }
+/** How much of each step's measured speed is kept when his body moves him (smooths the headset's jitter out of the
+ * speed the inside drones lead him by). */
+const BODY_SMOOTH = 0.35;
 export type Action = { kind: 'toss'; target: string };
 export type Phase = 'pre' | 'engage' | 'held' | 'free' | 'drop';
 export interface Drone {
@@ -362,22 +367,30 @@ export class RoundSim {
     if (this.result) return;
     const r = this.g.r, dt = STEP;
     this.events = [];
-    // his feet: each tap sends him one step further (a sharp flick further and faster); he dashes there and stops
     const hw = r.roof.half_width - 0.4, zb = r.roof.back + 0.4, zf = -r.roof.back - 0.4;
-    if (u.tap && (u.tap.x || u.tap.z)) {
-      const pw = clamp(u.tap.power ?? 1, 1, r.courier.power_max), m = Math.hypot(u.tap.x, u.tap.z);
-      this.tx = clamp(this.tx + (u.tap.x / m) * r.courier.step * pw, -hw, hw);
-      this.tz = clamp(this.tz + (u.tap.z / m) * r.courier.step * pw, zb, zf);
-      this.dash = r.courier.dash * pw;
-      this.taps++;
+    if (u.at) {
+      // his body (the Quest's headset): he is where he really is; his speed comes from how he moves
+      const nx = clamp(u.at.x, -hw, hw), nz = clamp(u.at.z, zb, zf);
+      this.vx += ((nx - this.x) / dt - this.vx) * BODY_SMOOTH;
+      this.vz += ((nz - this.z) / dt - this.vz) * BODY_SMOOTH;
+      this.x = nx; this.z = nz; this.tx = nx; this.tz = nz;
+    } else {
+      // his feet: each tap sends him one step further (a sharp flick further and faster); he dashes there and stops
+      if (u.tap && (u.tap.x || u.tap.z)) {
+        const pw = clamp(u.tap.power ?? 1, 1, r.courier.power_max), m = Math.hypot(u.tap.x, u.tap.z);
+        this.tx = clamp(this.tx + (u.tap.x / m) * r.courier.step * pw, -hw, hw);
+        this.tz = clamp(this.tz + (u.tap.z / m) * r.courier.step * pw, zb, zf);
+        this.dash = r.courier.dash * pw;
+        this.taps++;
+      }
+      const ex = this.tx - this.x, ez = this.tz - this.z, ed = Math.hypot(ex, ez);
+      const want = ed < 1e-4 ? 0 : Math.min(this.dash, Math.sqrt(2 * r.courier.accel * ed), ed / dt);
+      const wx = ed < 1e-4 ? 0 : (ex / ed) * want, wz = ed < 1e-4 ? 0 : (ez / ed) * want;
+      const dv = Math.hypot(wx - this.vx, wz - this.vz), a = r.courier.accel * dt * (this.dash / r.courier.dash);
+      if (dv <= a) { this.vx = wx; this.vz = wz; } else { this.vx += ((wx - this.vx) / dv) * a; this.vz += ((wz - this.vz) / dv) * a; }
+      this.x = clamp(this.x + this.vx * dt, -hw, hw);
+      this.z = clamp(this.z + this.vz * dt, zb, zf);
     }
-    const ex = this.tx - this.x, ez = this.tz - this.z, ed = Math.hypot(ex, ez);
-    const want = ed < 1e-4 ? 0 : Math.min(this.dash, Math.sqrt(2 * r.courier.accel * ed), ed / dt);
-    const wx = ed < 1e-4 ? 0 : (ex / ed) * want, wz = ed < 1e-4 ? 0 : (ez / ed) * want;
-    const dv = Math.hypot(wx - this.vx, wz - this.vz), a = r.courier.accel * dt * (this.dash / r.courier.dash);
-    if (dv <= a) { this.vx = wx; this.vz = wz; } else { this.vx += ((wx - this.vx) / dv) * a; this.vz += ((wz - this.vz) / dv) * a; }
-    this.x = clamp(this.x + this.vx * dt, -hw, hw);
-    this.z = clamp(this.z + this.vz * dt, zb, zf);
     for (const d of this.drones) this.fly(d, dt);
     this.t += dt;
     if (this.toss && this.t >= this.toss.release && this.t - dt < this.toss.release) this.events.push({ kind: 'release', id: this.toss.target });

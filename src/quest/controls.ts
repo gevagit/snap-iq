@@ -1,26 +1,7 @@
 /**
  * Quest controls for Rooftop Run (docs/plans/rooftop-vr.md), kept free of WebXR and three.js so they are unit tested.
- * Same feel as the iPad: one flick, one step; toss to the friend he points at.
+ * He moves with his own body (the headset); the controllers toss to the friend he points at.
  */
-
-export interface Step { x: number; z: number }
-
-/**
- * A thumbstick that steps like the game controller on the iPad: a flick past `fire` on one axis is one step that way
- * (the stronger axis wins), and the stick has to come back inside `rest` before the next step. Holding does nothing
- * more, so he flicks again to go further (owner, 2026-10-31: every tap is one step).
- * `x` and `y` are the raw gamepad axes (y is negative when pushed up, which is a step ahead).
- */
-export function createFlick({ rest = 0.3, fire = 0.6 } = {}) {
-  let armed = true;
-  return (x: number, y: number): Step | null => {
-    const m = Math.max(Math.abs(x), Math.abs(y));
-    if (m < rest) { armed = true; return null; }
-    if (!armed || m < fire) return null;
-    armed = false;
-    return Math.abs(x) >= Math.abs(y) ? { x: Math.sign(x), z: 0 } : { x: 0, z: -Math.sign(y) };
-  };
-}
 
 export interface V3 { x: number; y: number; z: number }
 export interface Target extends V3 { id: string }

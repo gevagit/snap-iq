@@ -74,6 +74,51 @@ describe('Rooftop Run: the protection', () => {
     expect(run.level).toBeGreaterThan(1);
   });
 
+  it('on the Quest his body moves him: he is where the headset says, kept on his roof', () => {
+    const s = new RoundSim(g, makeRound(g, 1, 77), null);
+    s.step({ at: { x: 0.7, z: 0.2 } });
+    expect(s.x).toBeCloseTo(0.7);
+    expect(s.z).toBeCloseTo(0.2);
+    expect(s.vx).toBeGreaterThan(0); // he moved right: the drones lead him that way
+    s.step({ at: { x: 50, z: -50 } });
+    expect(s.x).toBeCloseTo(g.r.roof.half_width - 0.4);
+    expect(s.z).toBeCloseTo(g.r.roof.back + 0.4);
+  });
+
+  it('a body that moves like the right play gets through plays where standing still gets him hit', () => {
+    const tossOnly = (q: RoundSim): Input & { action?: Action } => {
+      const f = q.holding ? q.friends.find((ff) => isLit(g, ff, q.t + g.r.toss.release)) : undefined;
+      return f ? { action: { kind: 'toss', target: f.id } } : {};
+    };
+    let checked = 0;
+    for (let i = 0; i < 80 && checked < 5; i++) {
+      const round = makeRound(g, 2, 3100 + i), rb = idealRb(round);
+      // standing still (and tossing on time) must get him hit, so this play needs his feet
+      if (runRound(g, round, tossOnly, rb).result?.kind !== 'hit') continue;
+      // the right play with taps: where he is after every step, and when he tosses
+      const s = new RoundSim(g, round, rb), p = idealPolicy(g, { react: g.r.drones.react });
+      const path: { x: number; z: number }[] = [], tosses = new Map<number, Action>();
+      while (!s.result && s.t < 20) {
+        const u = p(s);
+        if (u.action && s.holding) tosses.set(path.length, u.action);
+        if (u.action) s.act(u.action);
+        s.step(u);
+        path.push({ x: s.x, z: s.z });
+      }
+      if (s.result?.kind !== 'catch') continue;
+      // the same path walked by his body, with the same tosses: through too
+      const b = new RoundSim(g, round, rb);
+      for (let k = 0; k < path.length && !b.result; k++) {
+        const a = tosses.get(k);
+        if (a) b.act(a);
+        b.step({ at: path[k]! });
+      }
+      expect(b.result?.kind).toBe('catch');
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(3);
+  });
+
   it('a stronger protector holds his drone longer, never more than 4 s', () => {
     for (let i = 0; i < 40; i++) {
       const s = new RoundSim(g, draftRound(g, 6, 900 + i), null);

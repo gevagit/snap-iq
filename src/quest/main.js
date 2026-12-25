@@ -1,13 +1,14 @@
 // Rooftop Run on the Meta Quest (docs/plans/rooftop-vr.md): the iPad's Pocket workout in VR. The run, the rules and
 // the scoring are src/rooftop's, unchanged and deterministic; this file runs the WebXR session, reads the Quest
-// controllers (one flick, one step; point at a gold lantern and pull the trigger to toss), buzzes the controllers,
+// headset and controllers (he moves with his own legs and body, owner 2026-12-24; he points at a gold lantern and
+// pulls the trigger to toss), buzzes the controllers,
 // plays the iPad's sound, keeps the same progress as the iPad game, and puts the score and prompts in the world.
 import * as THREE from 'three';
 import raw from 'virtual:content';
 import { parsePlayContent } from '../play/content';
 import { STEP, Run, makeGame, idealPolicy, idealRb, isLit, friendNumber, report, unlocked, live } from '../rooftop';
 import { sound } from '../game/rooftop.js';
-import { aimPick, createFlick, earOf } from './controls';
+import { aimPick, earOf } from './controls';
 import { createWorld, roundRect } from './world.js';
 
 const params = new URLSearchParams(location.search);
@@ -43,7 +44,7 @@ const audio = sound();
 const ctrls = [0, 1].map((i) => {
   const ray = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i);
   world.rig.add(ray, grip);
-  const c = { ray, grip, source: null, hand: 'none', flick: createFlick(), down: [] };
+  const c = { ray, grip, source: null, hand: 'none', down: [] };
   ray.addEventListener('connected', (e) => { c.source = e.data; c.hand = e.data.handedness; });
   ray.addEventListener('disconnected', () => { c.source = null; c.hand = 'none'; });
   ray.addEventListener('select', () => onTrigger(c));
@@ -174,7 +175,23 @@ function finish() {
   renderStatus();
 }
 
-// ------------------------------------------------------------------ input: thumbstick flicks, trigger, A/B
+// ------------------------------------------------------------------ input: his body, trigger, A/B
+// He moves with his legs and body (owner, 2026-12-24: the stick doesn't build a QB's instincts). The world is fixed to
+// his room: where he stood when he stepped into VR is his spot at the start of every play, and his head's position
+// from there is where he is on the roof. Only the toss and the board buttons use the controllers.
+const SPOT = R.courier.start; // [x, z] on the roof
+/** "Back to your spot" shows before the snap when he is farther than this from it (metres). */
+const OFF_SPOT = 0.35;
+let body = { x: 0, z: 0 }, bodyPrev = null;
+/** His head in his room, from where he stood when he stepped into VR (game axes: x right, z ahead). */
+function readBody(xrFrame) {
+  const ref = renderer.xr.getReferenceSpace();
+  const pose = xrFrame && ref ? xrFrame.getViewerPose(ref) : null;
+  if (pose) return { x: pose.transform.position.x, z: -pose.transform.position.z };
+  return { x: world.camera.position.x, z: -world.camera.position.z };
+}
+/** Body mode: in the headset, unless ?autoplay is playing the right play itself. */
+const bodyMode = () => renderer.xr.isPresenting && !autoplay;
 function onTrigger(c) {
   if (!renderer.xr.isPresenting) return;
   const { o: ro, d: rd } = rayOf(c);
@@ -195,9 +212,6 @@ function pollControllers() {
   for (const c of ctrls) {
     const gp = c.source && c.source.gamepad;
     if (!gp) continue;
-    // either thumbstick steps: one flick, one step (xr-standard: axes 2 and 3)
-    const step = c.flick(gp.axes[2] || 0, gp.axes[3] || 0);
-    if (step && started && run.phase === 'live' && taps.length < 6) taps.push(step);
     const now = gp.buttons.map((b) => b.pressed);
     // on the board: A or X is start / run again, B or Y leaves VR
     if (now[4] && !c.down[4]) pressBoard('primary');
@@ -207,16 +221,26 @@ function pollControllers() {
 }
 
 // ------------------------------------------------------------------ the loop
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop((time, xrFrame) => {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (renderer.xr.isPresenting) pollControllers();
+  const moving = bodyMode();
+  if (moving) body = readBody(xrFrame);
+  const from = bodyPrev || body;
   if (started && run.phase !== 'over') {
     acc += dt;
+    // the game steps at 120 Hz, the headset at 72-90: spread this frame's move over its steps
+    const n = Math.max(1, Math.floor(acc / STEP));
+    let k = 0;
     while (acc >= STEP && run.phase !== 'over') {
-      acc -= STEP;
+      acc -= STEP; k++;
       const before = run.sim, phase = run.phase, level = run.level, streak = run.streak, pop = run.pop;
       let u = taps.length ? { tap: taps.shift() } : {};
+      if (moving && run.phase === 'live') {
+        const f = Math.min(1, k / n);
+        u = { at: { x: SPOT[0] + from.x + (body.x - from.x) * f, z: SPOT[1] + from.z + (body.z - from.z) * f } };
+      }
       if (run.phase === 'pre' && autoplay && run.clock - preT > 0.8) { run.callRb(idealRb(run.round)); snapNow(); }
       // no GO button (owner, 2026-11-03): 3, 2, 1 and the snap
       if (run.phase === 'pre' && run.clock - preT >= R.beats.countdown) snapNow();
@@ -235,6 +259,7 @@ renderer.setAnimationLoop(() => {
     run.clock += dt; // keep the hit beat moving, then the run report
     if (run.clock - fx.overT >= R.beats.over) finish();
   }
+  bodyPrev = moving ? body : null;
   frame(dt);
   renderer.render(world.scene, world.camera);
 });
@@ -274,7 +299,12 @@ function frame(dt) {
   if (tc) { tc.grip.updateWorldMatrix(true, false); handPos = new THREE.Vector3().setFromMatrixPosition(tc.grip.matrixWorld); }
   // on a flat screen (before VR, or ?autoplay on a computer) the view sways a little so the city reads as 3D
   if (!renderer.xr.isPresenting) world.camera.rotation.set(-0.05, started ? 0 : Math.sin(performance.now() / 4000) * 0.25, 0);
-  const unseen = world.update(run, { t, dt, preT, started, aimFriend, aimThreat, holdHand: tc ? tc.grip : null, handPos, flash, nearMiss, presenting: renderer.xr.isPresenting, board: !!board });
+  const moving = bodyMode(), offSpot = moving && Math.hypot(body.x, body.z) > OFF_SPOT;
+  const unseen = world.update(run, {
+    t, dt, preT, started, aimFriend, aimThreat, holdHand: tc ? tc.grip : null, handPos, flash, nearMiss, presenting: renderer.xr.isPresenting, board: !!board,
+    // body mode: the rig is his room, anchored at his spot; the ring at his feet marks it
+    rig: moving ? { x: SPOT[0], z: SPOT[1] } : null, spot: moving ? { warn: offSpot && run.phase === 'pre' } : null,
+  });
   for (const u of unseen) audio.buzz(u.side, u.near);
   panels();
   // the buttons wake up once the guard has passed, so he sees when a press will count
@@ -314,7 +344,8 @@ function panels() {
     if (run.phase === 'pre') {
       big = String(Math.max(1, Math.ceil(R.beats.countdown - (run.clock - preT))));
       const t = run.round.threats.find((x) => x.id === run.rb);
-      small = t ? 'Your wingman stays in on that drone. Point and pull the trigger again to send him out.'
+      small = bodyMode() && Math.hypot(body.x, body.z) > OFF_SPOT ? 'Step back to your spot: the ring at your feet.'
+        : t ? 'Your wingman stays in on that drone. Point and pull the trigger again to send him out.'
         : run.round.threats.length ? 'Wingman breaks out. Point at a back-row drone and pull the trigger to keep him in on it.' : '';
     } else if (run.pop && ago(run.clock, fx.popT, 0.9) >= 0) {
       big = `${run.pop.points >= 0 ? '+' : ''}${run.pop.points}  ${run.pop.label}`; kind = run.pop.points < 0 ? 'lock' : 'gold';
@@ -324,8 +355,8 @@ function panels() {
       big = 'NOBODY OPEN'; small = 'every lantern went out: toss sooner'; kind = 'warn';
     } else if (guided && run.phase === 'live') {
       const loose = live(s), lit = holding && s.friends.find((f) => isLit(G, f, s.t));
-      if (loose.some((dd) => dd.edge)) { big = 'EDGE COMING AROUND! FLICK UP'; kind = 'lock'; }
-      else if (loose.some((dd) => dd.committed)) { big = 'RED! FLICK OFF ITS LINE'; kind = 'lock'; }
+      if (loose.some((dd) => dd.edge)) { big = 'EDGE COMING AROUND! STEP UP'; kind = 'lock'; }
+      else if (loose.some((dd) => dd.committed)) { big = 'RED! STEP OFF ITS LINE'; kind = 'lock'; }
       else if (lit) { big = `GOLD! POINT AT ${friendNumber(s.friends, lit.id)}, PULL THE TRIGGER`; kind = 'gold'; }
       else if (s.drones.some((dd) => dd.phase === 'held' && s.t >= dd.freeT - R.protection.strain)) { big = 'A BEAM IS BREAKING · FEEL IT'; kind = 'warn'; }
       else if (holding) { big = 'EYES UP · WATCH FOR A GOLD LANTERN'; kind = 'warn'; }
@@ -338,7 +369,9 @@ function panels() {
     x.fillStyle = 'rgba(10,8,22,0.7)'; roundRect(x, 4, pre ? 4 : h * 0.12, w - 8, pre ? h - 8 : h * 0.62, 40); x.fill();
     if (pre) {
       x.fillStyle = '#FFFFFF'; fit(x, big, w * 0.9, h * 0.5, 900); x.fillText(big, w / 2, h * 0.36);
-      if (small) { x.fillStyle = 'rgba(214,226,255,0.92)'; fit(x, small, w * 0.92, h * 0.12, 600); x.fillText(small, w / 2, h * 0.8); }
+      // off his spot: the loudest thing on the panel (gold, bigger)
+      const offSpot = small.startsWith('Step back');
+      if (small) { x.fillStyle = offSpot ? '#FFD84D' : 'rgba(214,226,255,0.92)'; fit(x, offSpot ? small.toUpperCase() : small, w * 0.94, h * (offSpot ? 0.17 : 0.12), offSpot ? 900 : 600); x.fillText(offSpot ? small.toUpperCase() : small, w / 2, h * 0.8); }
     } else {
       x.fillStyle = col; fit(x, big, w * 0.92, h * 0.24, 900); x.fillText(big, w / 2, h * (small ? 0.34 : 0.43));
       if (small) { x.fillStyle = 'rgba(255,255,255,0.85)'; fit(x, small, w * 0.92, h * 0.12, 600); x.fillText(small, w / 2, h * 0.58); }
@@ -354,13 +387,14 @@ function panels() {
       x.textAlign = 'center'; x.textBaseline = 'middle';
       x.fillStyle = '#FF4FB8'; x.font = `900 ${h * 0.11}px ${FONT}`; x.fillText('ROOFTOP RUN', w / 2, h * 0.11);
       x.fillStyle = 'rgba(255,255,255,0.8)'; x.font = `700 ${h * 0.045}px ${FONT}`; x.fillText(best ? `Best ${best.toLocaleString()}` : 'First run', w / 2, h * 0.21);
-      const rows = [['Flick a stick', 'one step'], ['Point + trigger', 'toss to a gold lantern'], ['Before the snap', 'point at a back drone: wingman stays in'], ['Red drone', 'step off its line'], ['Edge coming around', 'step UP']];
+      const rows = [['Your feet', 'step and slide: you move with your body'], ['Point + trigger', 'toss to a gold lantern'], ['Before the snap', 'point at a back drone: wingman stays in'], ['Red drone', 'step off its line'], ['Edge coming around', 'step UP']];
       rows.forEach(([a, b], i) => {
         const y = h * (0.31 + i * 0.08);
         x.textAlign = 'right'; x.fillStyle = '#FFD84D'; fit(x, a, w * 0.36, h * 0.052, 800); x.fillText(a, w * 0.42, y);
         x.textAlign = 'left'; x.fillStyle = '#FFFFFF'; fit(x, b, w * 0.5, h * 0.05, 600); x.fillText(b, w * 0.45, y);
       });
-      x.textAlign = 'center'; x.fillStyle = 'rgba(214,226,255,0.85)'; x.font = `600 ${h * 0.038}px ${FONT}`; x.fillText('Point at a button and pull the trigger', w / 2, h * 0.73);
+      x.textAlign = 'center'; x.fillStyle = '#3FE0FF'; x.font = `700 ${h * 0.04}px ${FONT}`; x.fillText('Start every play standing on the ring at your feet', w / 2, h * 0.7);
+      x.fillStyle = 'rgba(214,226,255,0.85)'; x.font = `600 ${h * 0.036}px ${FONT}`; x.fillText('Point at a button and pull the trigger', w / 2, h * 0.76);
     });
   } else if (reportShown && rep) {
     P.board.draw(`report|${run.score}`, (x, w, h) => {
