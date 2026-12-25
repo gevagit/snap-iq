@@ -32,6 +32,8 @@ protection:
   strain: 0.6          # the beam flickers this long before the drone breaks free (the warning)
   engage: 0.5          # from the snap until the drones meet their protectors
   bust: { start: 0.0, end: 0.2 }   # how often a lineman whiffs on his man (a protection bust: that drone comes free)
+  give: 0.25           # while a protector holds his drone he gives ground toward him (m/s): the pocket collapses the
+  give_max: 0.8        # longer he holds the ball, up to this far (owner, 2026-12-25)
 
 # The drones (owner, 2026-11-02): a front row and a back row, up to 8 in all, in a set-up picked by level (front-back).
 # A front-row drone nearly always comes (now and then an inside one hangs back after the snap); a back-row drone is a
@@ -75,6 +77,7 @@ drones:
     speed: { start: 6.5, end: 8.5 }        # back: only a step up beats it (it overruns behind him)
     wide: 2.6          # how wide of him it swings
     behind: 1.0        # how far behind his spot it comes in from
+    contain: 0.5       # slide this far toward its side and it squeezes, straight at him: step up instead (owner, 2026-12-25)
 
 friends:
   count: [3, 3, 4, 4, 4]   # by level (the last one holds); with the wingman out, 5 at most (the toss buttons)
@@ -84,7 +87,7 @@ friends:
   rise: [-4, 3]        # their roofs sit this much below or above his
   watcher: { tight: 0.6, open: 3.4, change: 0.22 }   # each friend's watcher drone: on him, off him, how fast it moves
   lit: 0.8             # his lantern is lit once the watcher is this far (share of tight to open) off him
-  snatch: 1.1          # a toss while the watcher is closer than this gets snatched: the run ends
+  snatch: 1.1          # a toss while the watcher is closer than this (his lantern blue) is intercepted: the run ends
   routes: { short: 17, long: 22 }   # nearer than short: a quick route; farther than long: deep; between: intermediate
   open:                # when each route's lantern lights, seconds after the snap
     quick: [1.8, 2.4]
@@ -101,8 +104,10 @@ friends:
     depth: 3.6         # this far in front of where he starts (past the line)
 
 toss:
-  release: 0.12        # from the button to the package leaving his hand
+  release: 0.35        # from the button to the package leaving his hand: a real throwing motion (owner, 2026-12-25).
+                       # A drone that gets him before then is a strip-sack; one after it is a late hit, the throw stands
   speed: 24
+  feet: 1.2            # still moving faster than this (m/s) when it leaves his hand, the throw sails: set your feet
 
 ramp:
   rounds_per_level: 3
@@ -119,6 +124,9 @@ scoring:
   clutch:              # it was on him when it locked on and he got clear only in the last moment: bonus, times the streak
     window: 0.3        # got clear this close to it passing (the later, the more: full points in the last half)
     points: 60
+  got_it_out:          # a drone got to him this soon after the ball was out: he hung in and delivered (times the streak)
+    window: 0.3
+    points: 50
   streak_step: 0.25    # each catch in a row adds this to the streak multiplier
   streak_cap: 4
 
@@ -142,5 +150,17 @@ unlocks:
     - { id: pink, name: Hot Pink, color: '#FF4FB8', at: 2500 }
     - { id: lime, name: Lime, color: '#A8FF3E', at: 6000 }
     - { id: white, name: White Heat, color: '#FFFFFF', at: 12000 }
+
+# The Quest (owner, 2026-12-25): he moves with his own body, slower than a thumb tap. On the Quest these replace the
+# numbers above, and every play there is checked as fair for someone moving at this speed.
+vr:
+  courier: { dash: 2.5, accel: 12 }   # a person's quick shuffle (m/s) and how fast he gets going
+  drones:
+    inside:
+      speed: { start: 3.5, end: 4.5 }
+      free_speed: { start: 6.0, end: 7.5 }
+      commit: { start: 1.15, end: 0.9 }  # it locks on (red) earlier: feet need longer than a thumb
+    edge:
+      speed: { start: 5.0, end: 6.5 }
 
 reviewed: false        # the owner tunes these numbers by playing; nothing here is football

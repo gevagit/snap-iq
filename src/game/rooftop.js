@@ -28,6 +28,8 @@ const PAD_TOSS = { 2: '1', 3: '2', 0: '3', 1: '4', 5: '5' };
 // the d-pad steps: up, down, left, right
 const PAD_STEP = { 12: [0, 1], 13: [0, -1], 14: [-1, 0], 15: [1, 0] };
 const GOLD = '#FFD84D', GOLD_CORE = '#FFF4C2', HUNT = '#3FE0FF', LOCK = '#FF3B6B', WATCH = '#FF9A3C';
+// a covered friend (his watcher on him): blue lantern, blue tag with an X (owner, 2026-12-25: throwing at blue is picked off)
+const COVER = '#3F6BFF', COVER_TAG = 'rgba(28,52,150,0.9)';
 const NEON = ['#FF4FB8', '#3FE0FF', '#A8FF3E', '#B26BFF', '#FF9A3C'];
 const FONT = '"Archivo", "Helvetica Neue", Arial, sans-serif';
 const FOV = (100 * Math.PI) / 180;
@@ -46,7 +48,7 @@ export function initRooftop(ctx) {
   let run = null, raf = 0, last = 0, acc = 0, policy = null, policySim = null, on = false, started = false;
   let W = 0, H = 0, DPR = 1, F = 1, layers = null;
   let gpPrev = [];
-  const fx = { snapT: -9, edgeT: -9, missT: -9, tapT: -9, tapX: 0, tapZ: 0, shakeT: -9, nearT: -9, nearSide: 0, catchT: -9, catchAt: null, popT: -9, commitT: -9, overT: -9, deadT: -9, level: 0, levelT: -9 };
+  const fx = { dropT: -9, dropWhy: null, snapT: -9, edgeT: -9, missT: -9, tapT: -9, tapX: 0, tapZ: 0, shakeT: -9, nearT: -9, nearSide: 0, catchT: -9, catchAt: null, popT: -9, commitT: -9, overT: -9, deadT: -9, level: 0, levelT: -9 };
   let ghost = null, look = { jacket: null, trail: null }, guided = true, layout = 'righty';
   const trails = new Map();
   const audio = sound();
@@ -120,7 +122,7 @@ export function initRooftop(ctx) {
     for (let i = 0; i < 110; i++) rain.push([r3(), r3(), 0.5 + r3() * 0.8]);
     return {
       sky, litAll, VW, rain,
-      glow: { gold: sprite('rgba(255,216,77,1)'), white: sprite('rgba(255,250,235,1)'), hunt: sprite('rgba(63,224,255,1)'), lock: sprite('rgba(255,59,107,1)'), watch: sprite('rgba(255,154,60,1)'), pink: sprite('rgba(255,79,184,1)') },
+      glow: { gold: sprite('rgba(255,216,77,1)'), white: sprite('rgba(255,250,235,1)'), hunt: sprite('rgba(63,224,255,1)'), lock: sprite('rgba(255,59,107,1)'), watch: sprite('rgba(255,154,60,1)'), pink: sprite('rgba(255,79,184,1)'), cover: sprite('rgba(63,107,255,1)') },
     };
   }
 
@@ -145,6 +147,7 @@ export function initRooftop(ctx) {
     const startLevel = Math.max(1, (st.lastLevel || 1) - R.ramp.restart_below);
     run = new Run(G, fixed || ((Date.now() / 1000) | 0), startLevel);
     ghost = st.timeline || null;
+    for (const k of Object.keys(fx)) if (k.endsWith('T')) fx[k] = -9; // a new run's clock starts at 0: forget the last run's moments
     const un = unlocked(G, st.best || 0);
     look.jacket = (un.jackets.find((u) => u.id === st.jacket) || un.jackets[0]).color;
     look.trail = (un.trails.find((u) => u.id === st.trail) || un.trails[0]).color;
@@ -227,6 +230,7 @@ export function initRooftop(ctx) {
     if (res.kind === 'catch') { fx.catchT = run.clock; audio.catch(run.streak); }
     if (res.kind === 'drop' || res.kind === 'dead') audio.drop();
     if (res.kind === 'dead') fx.deadT = run.clock;
+    if (res.kind === 'drop') { fx.dropT = run.clock; fx.dropWhy = res.why; }
     if (res.kind === 'hit' || res.kind === 'snatch') { fx.shakeT = run.clock; fx.overT = run.clock; audio.hit(); canvas.classList.add('over'); }
   }
 
@@ -251,13 +255,15 @@ export function initRooftop(ctx) {
     const after = unlocked(G, st.best || 0);
     const fresh = [...after.jackets.filter((u) => !before.jackets.includes(u)).map((u) => `${u.name} jacket`), ...after.trails.filter((u) => !before.trails.includes(u)).map((u) => `${u.name} trail`)];
     const f1 = (v) => (v == null ? '–' : `${v.toFixed(2)} s`);
-    const cause = rep.end === 'snatch' ? 'A watcher was still on him: toss only when his lantern glows gold.'
+    const cause = rep.endWhy === 'covered' ? 'Intercepted: his lantern was blue, his watcher on him. Throw only to gold.'
+      : rep.endWhy === 'late' ? 'Intercepted: his window shut before the package got there. Throw on time, as soon as it lights.'
+      : rep.endWhy === 'strip' ? 'Strip-sack: the drone got you before the ball was out. Start the throw sooner, or move first.'
       : rep.endBy === 'edge' ? 'An edge got around you. When a drone breaks free on the outside, step UP: it can\'t turn up into the pocket.'
       : rep.endBy === 'free' ? 'A free drone got you. Nobody was blocking it: get the ball out fast, or keep your wingman in on it.'
       : rep.end === 'hit' ? 'An inside drone got you. When it turns red, step off its line.' : '';
     const side = (b, name) => `<li><b>${name}</b><span>${b.caught} of ${b.lit} lanterns</span></li>`;
     void f1;
-    $('rRepTitle').textContent = newBest ? 'New best run!' : 'Run over';
+    $('rRepTitle').textContent = newBest ? 'New best run!' : rep.end === 'snatch' ? 'Intercepted' : rep.endWhy === 'strip' ? 'Strip-sack' : 'Run over';
     $('rRepBig').textContent = run.score.toLocaleString();
     $('rRepSub').textContent = newBest ? `Your best is now ${run.score.toLocaleString()}` : `Best ${(st.best || 0).toLocaleString()}`;
     $('rRepList').innerHTML = [
@@ -266,6 +272,8 @@ export function initRooftop(ctx) {
       `<li><b>Last-second dodges</b><span>${rep.clutches}</span></li>`,
       `<li><b>Drones dodged</b><span>${rep.dodged} · edges beaten ${rep.edges}</span></li>`,
       `<li><b>Missed lanterns</b><span>${rep.missed}</span></li>`,
+      `<li><b>Incomplete</b><span>${rep.incompletions}</span></li>`,
+      rep.lateHits ? `<li><b>Hung in and got it out</b><span>${rep.gotItOut} of ${rep.lateHits} late hits</span></li>` : '',
       rep.reads ? `<li><b>Wingman calls</b><span>${rep.readsRight} of ${rep.reads} right · ${rep.pickups} pickups</span></li>` : '',
       side(rep.bySide.off, 'Blind side'), side(rep.bySide.throwing, 'Throwing side'),
       cause ? `<li class="tip"><span>${cause}</span></li>` : '',
@@ -440,9 +448,11 @@ export function initRooftop(ctx) {
       setText('rPreRb', t ? 'Your wingman stays in on that drone. Tap it again to send him out.' : fine ? 'Your wingman breaks out for a short catch. Press a back-row drone\'s number to keep him in on it.' : 'Your wingman breaks out for a short catch. Tap a back-row drone to keep him in on it.');
     }
     // no banner saying how many come (owner, 2026-11-03): he sees it. A dead play (nobody left to throw to) says so.
-    const dead = run.phase !== 'pre' && run.clock - fx.deadT < 1.2;
-    $('rWave').classList.toggle('on', dead);
+    const sinceDrop = run.clock - fx.dropT, inc = run.phase !== 'pre' && sinceDrop >= 0 && sinceDrop < 1.2;
+    const dead = !inc && run.phase !== 'pre' && run.clock - fx.deadT >= 0 && run.clock - fx.deadT < 1.2;
+    $('rWave').classList.toggle('on', dead || inc);
     if (dead) { setText('rWaveName', 'NOBODY OPEN'); setText('rWaveHint', 'every lantern went out: toss sooner'); }
+    if (inc) { setText('rWaveName', 'INCOMPLETE'); setText('rWaveHint', fx.dropWhy === 'feet' ? 'it sailed: set your feet before you throw' : fx.dropWhy === 'late' ? 'his window shut before it got there' : 'his lantern wasn\'t fully gold yet'); }
     // first runs: say what to do right now
     guideText(s, holding);
   }
@@ -459,7 +469,7 @@ export function initRooftop(ctx) {
       else if (loose.some((d) => d.committed)) { text = fine ? `RED! OFF ITS LINE (${L.moveShort})` : 'RED! FLICK OFF ITS LINE'; kind = 'lock'; }
       else if (lit) { const n = friendNumber(s.friends, lit.id); text = `GOLD! TOSS TO ${n}${fine ? ` (${L.letters[n - 1]})` : ''}`; kind = 'gold'; }
       else if (s.drones.some((d) => d.phase === 'held' && s.t >= d.freeT - R.protection.strain)) { text = 'A BEAM IS BREAKING · FEEL IT'; kind = 'warn'; }
-      else if (holding) { text = 'EYES UP · WATCH FOR A GOLD LANTERN'; kind = 'warn'; }
+      else if (holding) { text = 'EYES UP · GOLD IS OPEN, BLUE IS COVERED'; kind = 'warn'; }
     }
     if (shown.rGuide !== text) { shown.rGuide = text; el.textContent = text; el.className = 'rguide' + (text ? ' on ' + kind : ''); }
   }
@@ -612,15 +622,16 @@ export function initRooftop(ctx) {
       const pulse = 1 + Math.sin(run.clock * 8) * 0.08, r = Math.max(26, k * 2.2) * pulse;
       g.globalAlpha = 0.9 * fade; g.drawImage(layers.glow.gold, hx - r, hy - r, r * 2, r * 2);
       g.globalAlpha = fade; g.fillStyle = GOLD_CORE; g.beginPath(); g.arc(hx, hy, Math.max(3, k * 0.13), 0, Math.PI * 2); g.fill();
-    } else { g.globalAlpha = 0.45 * fade; g.drawImage(layers.glow.watch, hx - 6, hy - 6, 12, 12); }
+    } else { g.globalAlpha = 0.75 * fade; g.drawImage(layers.glow.cover, hx - 10, hy - 10, 20, 20); }
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = fade;
     // his tag: his shape (and his key on a computer), gold when his lantern is lit
-    const num = friendNumber(s.friends, f.id), label = fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num);
+    const covered = !lit && separation(G, f, s.t) < R.friends.snatch;
+    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + (covered ? ' ✕' : '');
     const ty = feet.y - k * 2.5 - 16;
     g.font = `800 ${Math.round(Math.max(13, Math.min(20, k * 0.5)))}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const tw = g.measureText(label).width + 14;
-    g.fillStyle = lit ? GOLD : 'rgba(10,8,20,0.8)'; roundRect(feet.x - tw / 2, ty - 11, tw, 22, 6); g.fill();
-    g.strokeStyle = lit ? GOLD : 'rgba(255,255,255,0.35)'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = lit ? GOLD : covered ? COVER_TAG : 'rgba(10,8,20,0.8)'; roundRect(feet.x - tw / 2, ty - 11, tw, 22, 6); g.fill();
+    g.strokeStyle = lit ? GOLD : covered ? COVER : 'rgba(255,255,255,0.35)'; g.lineWidth = 1.5; g.stroke();
     g.fillStyle = lit ? '#1A1206' : '#FFFFFF'; g.fillText(label, feet.x, ty + 1);
     // his watcher: tight on him, drifting off when the lantern lights
     const sep = separation(G, f, s.t);
@@ -661,7 +672,7 @@ export function initRooftop(ctx) {
   /** One of his protectors (his team, see-through): a low hovering shield unit, so the view stays clear. His wingman
    * looks exactly the same, with no label (owner, 2026-11-02); no rating shows: he learns who holds by feel. */
   function protector(p, s) {
-    const c = project(p.x, 0.45, p.z); if (!c) return;
+    const at = s.protectorAt(p), c = project(at.x, 0.45, at.z); if (!c) return;
     const k = c.s;
     g.save();
     g.globalAlpha = 0.35; g.fillStyle = '#5B8DEF';
@@ -672,7 +683,6 @@ export function initRooftop(ctx) {
     g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.8;
     g.drawImage(layers.glow.hunt, c.x - k * 0.12, c.y - k * 0.28, k * 0.24, k * 0.24);
     g.restore();
-    void s;
   }
 
   /** The beams: each protector's beam on the drone he holds, flickering red as it is about to break. */
@@ -702,11 +712,12 @@ export function initRooftop(ctx) {
     g.restore();
     const hx = feet.x, hy = feet.y - k * 1.8;
     if (lit) { g.globalCompositeOperation = 'lighter'; const r0 = Math.max(24, k * 1.4); g.drawImage(layers.glow.gold, hx - r0, hy - r0, r0 * 2, r0 * 2); g.globalCompositeOperation = 'source-over'; }
-    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + ' Wingman';
+    const covered = !lit && separation(G, f, s.t) < R.friends.snatch;
+    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + ' Wingman' + (covered ? ' ✕' : '');
     g.font = `800 15px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const tw = g.measureText(label).width + 14, ty = hy - 16;
-    g.fillStyle = lit ? GOLD : 'rgba(10,8,24,0.8)'; roundRect(hx - tw / 2, ty - 11, tw, 22, 6); g.fill();
-    g.strokeStyle = lit ? GOLD : 'rgba(156,193,255,0.6)'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = lit ? GOLD : covered ? COVER_TAG : 'rgba(10,8,24,0.8)'; roundRect(hx - tw / 2, ty - 11, tw, 22, 6); g.fill();
+    g.strokeStyle = lit ? GOLD : covered ? COVER : 'rgba(156,193,255,0.6)'; g.lineWidth = 1.5; g.stroke();
     g.fillStyle = lit ? '#1A1206' : '#FFFFFF'; g.fillText(label, hx, ty + 1);
   }
 
@@ -812,7 +823,7 @@ export function initRooftop(ctx) {
       // the glove
       g.fillStyle = '#16121F'; g.beginPath(); g.ellipse(gx, gy, u * 0.055, u * 0.048, side * 0.4, 0, Math.PI * 2); g.fill();
       g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.ellipse(gx - side * u * 0.012, gy - u * 0.02, u * 0.03, u * 0.014, side * 0.4, 0, Math.PI * 2); g.fill();
-      if (own && s.holding && run.phase === 'live') {
+      if (own && (s.holding || (s.toss && s.t < s.toss.release)) && run.phase === 'live') {
         const k = u * 0.085, px = gx - side * u * 0.01, py = gy - u * 0.06;
         g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.3; g.drawImage(layers.glow.gold, px - k * 1.1, py - k * 1.1, k * 2.2, k * 2.2); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
         g.fillStyle = '#E8B04A'; g.fillRect(px - k / 2, py - k / 2, k, k);

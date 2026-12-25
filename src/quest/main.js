@@ -20,7 +20,8 @@ if (params.has('emulate')) {
 }
 
 const C = parsePlayContent(raw);
-const G = makeGame(raw.rooftop, C.quarterback.throwing_hand);
+// body mode: the settings' Quest timings, and every play checked as fair for someone on foot
+const G = makeGame(raw.rooftop, C.quarterback.throwing_hand, 'body');
 const R = G.r;
 const FONT = '"Archivo", "Helvetica Neue", Arial, sans-serif';
 const $ = (id) => document.getElementById(id);
@@ -81,9 +82,9 @@ function headPose() {
 // ------------------------------------------------------------------ the run
 let run = null, started = false, reportShown = false, acc = 0, last = performance.now();
 let policy = null, policySim = null, preT = 0, guided = true, ghost = null, rep = null;
-const fx = { wallFade: -9, boardAt: -9, roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 };
+const fx = { wallFade: -9, boardAt: -9, roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, dropT: -9, dropWhy: null, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 };
 /** Effect times are on the game clock, which starts again at 0 with every run: forget the last run's. */
-const resetFx = () => Object.assign(fx, { roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 });
+const resetFx = () => Object.assign(fx, { roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, dropT: -9, dropWhy: null, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 });
 /** How far into an effect we are (0 to 1), or -1 when it isn't running now. */
 const ago = (t, t0, length) => (t >= t0 && t - t0 < length ? (t - t0) / length : -1);
 /** A board button (start, run again, leave) ignores presses this long after it appears, so a trigger pulled
@@ -151,6 +152,7 @@ function onResult(res) {
   if (res.kind === 'catch') { fx.catchT = run.clock; audio.catch(run.streak); pulse(throwing(), 0.7, 90); }
   if (res.kind === 'drop' || res.kind === 'dead') audio.drop();
   if (res.kind === 'dead') fx.deadT = run.clock;
+  if (res.kind === 'drop') { fx.dropT = run.clock; fx.dropWhy = res.why; }
   if (res.kind === 'hit' || res.kind === 'snatch') { fx.hitT = run.clock; fx.overT = run.clock; audio.hit(); pulseAll(1, 300); }
 }
 
@@ -165,7 +167,9 @@ function finish() {
   const after = unlocked(G, st.best || 0);
   rep.best = st.best || 0;
   rep.fresh = [...after.jackets.filter((u) => !before.jackets.includes(u)).map((u) => `${u.name} jacket`), ...after.trails.filter((u) => !before.trails.includes(u)).map((u) => `${u.name} trail`)];
-  rep.tip = rep.end === 'snatch' ? 'A watcher was still on him: toss only when his lantern glows gold.'
+  rep.tip = rep.endWhy === 'covered' ? 'Intercepted: his lantern was blue, his watcher on him. Throw only to gold.'
+    : rep.endWhy === 'late' ? 'Intercepted: his window shut before the package got there. Throw on time, as soon as it lights.'
+    : rep.endWhy === 'strip' ? 'Strip-sack: the drone got you before the ball was out. Start the throw sooner, or move first.'
     : rep.endBy === 'edge' ? 'An edge got around you. When one breaks free on the outside, step UP: it can\'t turn up into the pocket.'
     : rep.endBy === 'free' ? 'A free drone got you. Nobody blocked it: get the ball out fast, or keep your wingman in on it.'
     : rep.end === 'hit' ? 'An inside drone got you. When it turns red, step off its line.' : '';
@@ -350,6 +354,9 @@ function panels() {
       big = `${run.pop.points >= 0 ? '+' : ''}${run.pop.points}  ${run.pop.label}`; kind = run.pop.points < 0 ? 'lock' : 'gold';
     } else if (ago(run.clock, fx.levelT, 1.2) >= 0) {
       big = `LEVEL ${fx.level}`; kind = 'gold';
+    } else if (run.phase !== 'pre' && ago(run.clock, fx.dropT, 1.2) >= 0) {
+      big = 'INCOMPLETE'; kind = 'warn';
+      small = fx.dropWhy === 'feet' ? 'it sailed: set your feet before you throw' : fx.dropWhy === 'late' ? 'his window shut before it got there' : "his lantern wasn't fully gold yet";
     } else if (run.phase !== 'pre' && ago(run.clock, fx.deadT, 1.2) >= 0) {
       big = 'NOBODY OPEN'; small = 'every lantern went out: toss sooner'; kind = 'warn';
     } else if (guided && run.phase === 'live') {
@@ -358,7 +365,7 @@ function panels() {
       else if (loose.some((dd) => dd.committed)) { big = 'RED! STEP OFF ITS LINE'; kind = 'lock'; }
       else if (lit) { big = `GOLD! POINT AT ${friendNumber(s.friends, lit.id)}, PULL THE TRIGGER`; kind = 'gold'; }
       else if (s.drones.some((dd) => dd.phase === 'held' && s.t >= dd.freeT - R.protection.strain)) { big = 'A BEAM IS BREAKING · FEEL IT'; kind = 'warn'; }
-      else if (holding) { big = 'EYES UP · WATCH FOR A GOLD LANTERN'; kind = 'warn'; }
+      else if (holding) { big = 'EYES UP · GOLD IS OPEN, BLUE IS COVERED'; kind = 'warn'; }
     }
   }
   const pre = run.phase === 'pre' && inPlay;
@@ -386,9 +393,9 @@ function panels() {
       x.textAlign = 'center'; x.textBaseline = 'middle';
       x.fillStyle = '#FF4FB8'; x.font = `900 ${h * 0.11}px ${FONT}`; x.fillText('ROOFTOP RUN', w / 2, h * 0.11);
       x.fillStyle = 'rgba(255,255,255,0.8)'; x.font = `700 ${h * 0.045}px ${FONT}`; x.fillText(best ? `Best ${best.toLocaleString()}` : 'First run', w / 2, h * 0.21);
-      const rows = [['Your feet', 'step and slide: you move with your body'], ['Point + trigger', 'toss to a gold lantern'], ['Before the snap', 'point at a back drone: wingman stays in'], ['Red drone', 'step off its line'], ['Edge coming around', 'step UP']];
+      const rows = [['Your feet', 'step and slide: you move with your body'], ['Point + trigger', 'throw: it takes a moment to leave your hand'], ['Gold lantern', 'open. Blue: covered, throwing there is picked off'], ['Before the snap', 'point at a back drone: wingman stays in'], ['Red drone', 'step off its line'], ['Edge coming around', 'step UP']];
       rows.forEach(([a, b], i) => {
-        const y = h * (0.31 + i * 0.08);
+        const y = h * (0.31 + i * 0.068);
         x.textAlign = 'right'; x.fillStyle = '#FFD84D'; fit(x, a, w * 0.36, h * 0.052, 800); x.fillText(a, w * 0.42, y);
         x.textAlign = 'left'; x.fillStyle = '#FFFFFF'; fit(x, b, w * 0.5, h * 0.05, 600); x.fillText(b, w * 0.45, y);
       });
@@ -399,12 +406,13 @@ function panels() {
     P.board.draw(`report|${run.score}`, (x, w, h) => {
       board(x, w, h);
       x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillStyle = rep.newBest ? '#FFD84D' : '#FFFFFF'; x.font = `800 ${h * 0.055}px ${FONT}`; x.fillText(rep.newBest ? 'New best run!' : 'Run over', w / 2, h * 0.075);
+      x.fillStyle = rep.newBest ? '#FFD84D' : '#FFFFFF'; x.font = `800 ${h * 0.055}px ${FONT}`; x.fillText(rep.newBest ? 'New best run!' : rep.end === 'snatch' ? 'Intercepted' : rep.endWhy === 'strip' ? 'Strip-sack' : 'Run over', w / 2, h * 0.075);
       x.fillStyle = '#FFFFFF'; x.font = `900 ${h * 0.11}px ${FONT}`; x.fillText(run.score.toLocaleString(), w / 2, h * 0.165);
       x.fillStyle = 'rgba(255,255,255,0.7)'; x.font = `600 ${h * 0.036}px ${FONT}`; x.fillText(rep.newBest ? `Your best is now ${run.score.toLocaleString()}` : `Best ${rep.best.toLocaleString()}`, w / 2, h * 0.24);
       const rows = [
-        ['Deliveries', `${rep.deliveries} · level ${rep.level}`], ['Near misses', String(rep.nearMisses)], ['Last-second dodges', String(rep.clutches)],
-        ['Drones dodged', `${rep.dodged} · edges beaten ${rep.edges}`], ['Missed lanterns', String(rep.missed)],
+        ['Deliveries', `${rep.deliveries} · level ${rep.level}`], ['Near misses · made him miss', `${rep.nearMisses} · ${rep.clutches}`],
+        ['Drones dodged', `${rep.dodged} · edges beaten ${rep.edges}`], ['Missed lanterns · incomplete', `${rep.missed} · ${rep.incompletions}`],
+        ...(rep.lateHits ? [['Hung in and got it out', `${rep.gotItOut} of ${rep.lateHits} late hits`]] : []),
         ...(rep.reads ? [['Wingman calls', `${rep.readsRight} of ${rep.reads} right · ${rep.pickups} pickups`]] : []),
         ['Blind side', `${rep.bySide.off.caught} of ${rep.bySide.off.lit} lanterns`], ['Throwing side', `${rep.bySide.throwing.caught} of ${rep.bySide.throwing.lit} lanterns`],
       ];

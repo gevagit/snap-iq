@@ -67,6 +67,26 @@ whose lantern lights; a catch sends him leaping to the next roof. **A hit or a s
 - **Ghost and unlocks:** a bar shows him ahead of or behind his best run at the same moment; his best score unlocks
   jacket and trail colours (all drawn in code), picked in the locker on the home screen.
 
+## A real rep (owner, 2026-12-25)
+Eight changes so each play feels like a rep, with the same drones, lanterns, protectors and friends:
+1. **A real throwing motion:** the package leaves his hand `toss.release` (0.35 s) after the button. A drone that gets
+   him before then is a **strip-sack** (run over); one that gets to him after is a **late hit**: the throw stands, and
+   if it was within `scoring.got_it_out.window` of the release, **GOT IT OUT** scores (he hung in and delivered).
+2. **Gold when it leaves and when it gets there:** a catch needs his lantern gold at release and still gold at arrival.
+3. **Blue is covered:** a covered friend's lantern and tag are blue, with an X. Thrown at blue (the watcher on him) is an
+   **interception**; into a window that shuts before the package arrives, picked off (watcher on him) or **incomplete**.
+   Incomplete ends the play and resets the streak; the run goes on.
+4. **The pocket collapses:** while a protector holds his drone he gives ground toward him (`protection.give`, up to
+   `give_max`): the longer he holds the ball, the less room.
+5. **Rushers commit late:** a drone keeps steering at him and locks on (red) only when close, then flies straight; a
+   sharp late step or step-up makes it miss (**MADE HIM MISS**, the last-moment bonus); moving early lets it re-aim.
+6. **Edges keep contain:** slide toward an edge's side past `drones.edge.contain` and it squeezes straight at him.
+   Stepping up still beats it.
+7. **Set your feet:** moving faster than `toss.feet` when the package leaves his hand, the throw sails (incomplete).
+8. **Feet on the Quest:** `vr` timings there, every play checked fair at a person's speed (docs/plans/rooftop-vr.md).
+After a play the drones fly on (no hits, no scoring), so what he sees matches what happened.
+The right play (`idealPolicy`, the fairness check) now throws from set feet to a lantern gold at release and arrival.
+
 ## Music
 Owner, 2026-12-25: upbeat music the whole time he is in Rooftop Run, from the ready screen through every play and run
 report until he goes back home (`src/game/music.js`, made in code, the same track on the Quest). The groove always

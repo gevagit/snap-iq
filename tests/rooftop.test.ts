@@ -4,7 +4,7 @@ import { parsePlayContent } from '../src/play/content';
 import {
   Run, RoundSim, STEP, checkRules, draftRound, friendNumber, friendsOf, idealPolicy, idealRb, isLit, makeGame, makeRound,
   report, runRound, separation, sweepRooftop, tossKeys, unlocked, RB_ID,
-  type Action, type Input, type Round,
+  type Action, type Friend, type Input, type Round, type SimEvent,
 } from '../src/rooftop';
 
 const raw = loadRawContent();
@@ -318,5 +318,131 @@ describe('Rooftop Run: the protection', () => {
   it('looks unlock with his best score, one of each from the start', () => {
     expect(unlocked(g, 0).jackets.length).toBe(1);
     expect(unlocked(g, 1e9).trails.length).toBe(g.r.unlocks.trails.length);
+  });
+});
+
+describe('Rooftop Run: a real rep (owner, 2026-12-25)', () => {
+  /** A copy of a play where every drone hangs back: only the throw matters. */
+  const quiet = (r: Round) => { const s = new RoundSim(g, r, null); for (const d of s.drones) d.freeT = Infinity; return s; };
+  const until = (s: RoundSim, t: number, u: () => Input = still) => { while (!s.result && s.t < t - 1e-9) s.step(u()); return s; };
+  const flight = (s: RoundSim, f: Friend) => Math.hypot(f.x - s.x, f.z - s.z) / g.r.toss.speed;
+  const inside = () => {
+    const r = find(6, (x) => new RoundSim(g, x, null).drones.some((d) => !d.edge && d.blocker && d.freeT !== Infinity), false);
+    return alone(r, (x) => x.drones.find((d) => !d.edge && d.blocker && d.freeT !== Infinity)!.id);
+  };
+  /** A play with a friend whose first window is long enough to throw into, opening after the first second. */
+  const long = () => {
+    const r = find(2, (x) => x.friends.some((f) => f.windows[0] && f.windows[0][0] > 1 && f.windows[0][1] - f.windows[0][0] > 2), false);
+    return { r, f: r.friends.find((f) => f.windows[0] && f.windows[0][0] > 1 && f.windows[0][1] - f.windows[0][0] > 2)! };
+  };
+
+  it('the ball takes a real throwing motion: a drone that gets him before it is out is a strip-sack', () => {
+    const { s, id } = inside();
+    const hitAt = through(s, id, null).result!.t;
+    const strip = until(s.clone(), hitAt - g.r.toss.release * 0.5);
+    strip.act({ kind: 'toss', target: strip.friends[0]!.id });
+    until(strip, 10);
+    expect(strip.result).toMatchObject({ kind: 'hit', by: id, strip: true });
+  });
+
+  it('once the ball is out a hit is a late hit: the throw stands, and just after the release it is GOT IT OUT', () => {
+    const { s, id } = inside();
+    const hitAt = through(s, id, null).result!.t;
+    const late = until(s.clone(), hitAt - g.r.toss.release - 0.15);
+    late.act({ kind: 'toss', target: late.friends[0]!.id });
+    const seen: SimEvent[] = [];
+    while (!late.result && late.t < 10) { late.step(still()); seen.push(...late.events); }
+    expect(late.result?.kind).not.toBe('hit');
+    expect(late.lateHits).toBe(1);
+    const e = seen.find((x) => x.kind === 'late') as { margin: number } | undefined;
+    expect(e!.margin).toBeGreaterThan(0);
+    expect(e!.margin).toBeLessThanOrEqual(g.r.scoring.got_it_out.window);
+  });
+
+  it('a catch needs his lantern gold when the ball leaves his hand and when it gets there; blue is an interception', () => {
+    const { r, f } = long(), [a, b] = f.windows[0]!;
+    // blue (the watcher still on him): picked off, the run ends
+    const blue = quiet(r);
+    blue.act({ kind: 'toss', target: f.id });
+    until(blue, 20);
+    expect(blue.result).toMatchObject({ kind: 'snatch', why: 'covered' });
+    // gold when it leaves, still gold when it gets there: caught
+    const good = until(quiet(r), a + 0.3 - g.r.toss.release);
+    good.act({ kind: 'toss', target: f.id });
+    until(good, 20);
+    expect(good.result?.kind).toBe('catch');
+    // gold when it leaves, but his window shuts before it gets there: picked off or incomplete, never caught
+    const late = quiet(r);
+    until(late, b - 0.25 - g.r.toss.release);
+    expect(late.t + g.r.toss.release + flight(late, f)).toBeGreaterThan(b);
+    late.act({ kind: 'toss', target: f.id });
+    until(late, 20);
+    expect(['snatch', 'drop']).toContain(late.result?.kind);
+    expect(late.result).toMatchObject({ why: 'late' });
+  });
+
+  it('a throw on the run sails: still moving fast when it leaves his hand, a gold lantern falls incomplete', () => {
+    const { r, f } = long(), [a] = f.windows[0]!;
+    const run = quiet(r), press = a + 0.3 - g.r.toss.release;
+    const shuffle = () => ({ at: { x: run.x + 2 * STEP, z: run.z } }); // 2 m/s across: well past set feet
+    until(run, press - 0.2); // standing, then off he goes just before he throws (the roof never stops him)
+    until(run, press, shuffle);
+    run.act({ kind: 'toss', target: f.id });
+    until(run, 20, shuffle);
+    expect(run.result).toMatchObject({ kind: 'drop', why: 'feet' });
+  });
+
+  it('the pocket collapses: a protector gives ground toward him while he holds his drone, never past give_max', () => {
+    const r = find(3, (x) => new RoundSim(g, x, null).drones.some((d) => d.blocker && d.blocker !== 'RB' && d.freeT > 3.5), false);
+    const { s, id } = alone(r, (x) => x.drones.find((d) => d.blocker && d.blocker !== 'RB' && d.freeT > 3.5)!.id);
+    const d = s.drones.find((x) => x.id === id)!, p = r.protectors.find((q) => q.id === d.blocker)!;
+    until(s, 1.5);
+    const early = p.z - s.blockerAt(p.id).z;
+    until(s, 3.4);
+    const later = p.z - s.blockerAt(p.id).z;
+    expect(early).toBeGreaterThan(0);
+    expect(later).toBeGreaterThan(early);
+    expect(later).toBeLessThanOrEqual(g.r.protection.give_max + 1e-9);
+    // his drone stays on him, in front of him
+    expect(d.z).toBeCloseTo(s.blockerAt(p.id).z + 0.7, 1);
+  });
+
+  it('an edge keeps contain: slide toward its side and it squeezes straight at him', () => {
+    const r = find(12, (x) => new RoundSim(g, x, null).drones.some((d) => d.edge && d.blocker && d.freeT !== Infinity), false);
+    const { s, id } = alone(r, (x) => x.drones.find((d) => d.edge && d.blocker && d.freeT !== Infinity)!.id);
+    const d0 = s.drones.find((x) => x.id === id)!;
+    const sq = until(s.clone(), d0.freeT + 0.02);
+    sq.step({ tap: { x: d0.side, z: 0 } }); // a step toward its side, past contain
+    until(sq, sq.t + 0.25);
+    expect(sq.drones.find((x) => x.id === id)!.leg).toBe(2);
+    until(sq, 10);
+    expect(sq.result?.kind).toBe('hit');
+  });
+
+  it('after the play the drones fly on, so what he sees matches what happened', () => {
+    const run = new Run(g, 7, 2), i = ideal();
+    let checked = false;
+    while (!checked && run.phase !== 'over' && run.clock < 120) {
+      if (run.phase === 'pre') { run.callRb(idealRb(run.round)); run.snap(); }
+      const u: Input & { action?: Action } = run.phase === 'live' ? i(run) : still();
+      if (u.action) run.act(u.action);
+      run.step(u);
+      const d = run.phase === 'result' ? run.sim.drones.find((x) => x.phase === 'free' && !x.gone) : undefined;
+      if (d) { const at = [d.x, d.z]; run.step(still()); expect([d.x, d.z]).not.toEqual(at); checked = true; }
+    }
+    expect(checked).toBe(true);
+  });
+
+  it('the Quest plays on its own timings, and every play there is fair for a person on foot', () => {
+    const b = makeGame(raw.rooftop, g.hand, 'body');
+    expect(b.r.courier.dash).toBe(b.r.vr.courier.dash);
+    expect(b.r.drones.inside.commit).toEqual(b.r.vr.drones.inside.commit);
+    expect(b.r.drones.edge.speed).toEqual(b.r.vr.drones.edge.speed);
+    expect(b.r.drones.edge.wide).toBe(g.r.drones.edge.wide); // the rest as on the iPad
+    expect(b.r.courier.dash).toBeLessThan(g.r.courier.dash);
+    expect(checkRules(b.r)).toEqual([]);
+    const sweep = sweepRooftop(b, 2);
+    expect(sweep.failures).toEqual([]);
+    expect(sweep.rounds).toBe(2 * b.r.ramp.levels);
   });
 });

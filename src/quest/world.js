@@ -41,7 +41,7 @@ function glowTexture(css) {
   }
   return glowCache.get(css);
 }
-const GLOW = { gold: 'rgba(255,216,77,1)', white: 'rgba(255,250,235,1)', hunt: 'rgba(63,224,255,1)', lock: 'rgba(255,59,107,1)', watch: 'rgba(255,154,60,1)', pink: 'rgba(255,79,184,1)' };
+const GLOW = { gold: 'rgba(255,216,77,1)', white: 'rgba(255,250,235,1)', hunt: 'rgba(63,224,255,1)', lock: 'rgba(255,59,107,1)', watch: 'rgba(255,154,60,1)', pink: 'rgba(255,79,184,1)', cover: 'rgba(63,107,255,1)' };
 function glowSprite(kind, size, opacity = 1) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(GLOW[kind]), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity }));
   s.scale.setScalar(size);
@@ -159,10 +159,11 @@ function tagTexture(label, mode) {
     const tex = canvasTexture(W, 96, (x, w, h) => {
       x.font = `800 58px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
       const tw = w - 8;
-      const fill = mode === 'lit' ? '#FFD84D' : mode === 'ally' ? '#9CC1FF' : mode === 'aim' ? '#FFFFFF' : 'rgba(10,8,20,0.82)';
+      // gold: open; blue with an X: covered (throwing at it is picked off); white: the one he points at
+      const fill = mode === 'lit' ? '#FFD84D' : mode === 'ally' ? '#9CC1FF' : mode === 'aim' ? '#FFFFFF' : mode === 'cover' ? 'rgba(28,52,150,0.92)' : 'rgba(10,8,20,0.82)';
       x.fillStyle = fill; roundRect(x, (w - tw) / 2, 8, tw, h - 16, 18); x.fill();
-      x.strokeStyle = mode === 'idle' ? 'rgba(255,255,255,0.4)' : fill; x.lineWidth = 4; x.stroke();
-      x.fillStyle = mode === 'idle' ? '#FFFFFF' : '#140E06'; x.fillText(label, w / 2, h / 2 + 3);
+      x.strokeStyle = mode === 'idle' ? 'rgba(255,255,255,0.4)' : mode === 'cover' ? '#7FA2FF' : fill; x.lineWidth = 4; x.stroke();
+      x.fillStyle = mode === 'idle' || mode === 'cover' ? '#FFFFFF' : '#140E06'; x.fillText(label, w / 2, h / 2 + 3);
     });
     tex.userData.aspect = W / 96;
     tagCache.set(k, tex);
@@ -614,14 +615,16 @@ export function createWorld(renderer, G) {
     for (const v of friendViews.values()) {
       const f = s.friends.find((x) => x.id === v.f.id) || v.f;
       const lit = isLit(G, f, s.t) && !s.result && phase !== 'pre';
+      // covered: his watcher on him, lantern blue (throwing at it is picked off)
+      const covered = !lit && separation(G, f, s.t) < R.friends.snatch;
       const wave = lit ? Math.sin(t * 9) * 0.12 : 0;
       // lantern up and waving when lit, down by his side when not
       const lx = f.drift * -0.42, ly = lit ? 2.05 + wave : 1.0;
       v.lantern.position.set(lx, ly, 0.12); v.lanternGlow.position.copy(v.lantern.position);
-      v.lantern.material.color.set(lit ? GOLD_CORE : 0x6a3a12);
-      v.lanternGlow.material.map = glowTexture(lit ? GLOW.gold : GLOW.watch);
-      v.lanternGlow.scale.setScalar(lit ? 2.4 * (1 + Math.sin(t * 8) * 0.08) : 0.35);
-      v.lanternGlow.material.opacity = lit ? 0.95 : 0.5;
+      v.lantern.material.color.set(lit ? GOLD_CORE : covered ? 0xaabfff : 0xb08a2a);
+      v.lanternGlow.material.map = glowTexture(lit || !covered ? GLOW.gold : GLOW.cover);
+      v.lanternGlow.scale.setScalar(lit ? 2.4 * (1 + Math.sin(t * 8) * 0.08) : covered ? 0.7 : 0.5);
+      v.lanternGlow.material.opacity = lit ? 0.95 : 0.8;
       v.rim.material.color.set(lit ? GOLD : v.trim); v.rim.material.opacity = lit ? 0.8 : 0.45;
       // the arm, shoulder to lantern
       tmp.set(0, 1.42, 0.05); tmp2.copy(v.lantern.position).sub(tmp);
@@ -629,7 +632,7 @@ export function createWorld(renderer, G) {
       // tag: his number, gold when lit, white while he is aimed at
       const aimed = ui.aimFriend === f.id && phase === 'live';
       const num = friendNumber(s.friends, f.id);
-      setMap(v.tag.material, tagTexture(String(num || ''), lit ? 'lit' : aimed ? 'aim' : 'idle'));
+      setMap(v.tag.material, covered && !aimed ? tagTexture(`${num || ''} ✕`, 'cover') : tagTexture(String(num || ''), lit ? 'lit' : aimed ? 'aim' : 'idle'));
       at(f.x, f.rise + 2.85 * FRIEND_SCALE, f.z + 0.5, v.tag.position);
       const dist = v.tag.position.distanceTo(head);
       sizeTag(v.tag, dist);
@@ -648,10 +651,13 @@ export function createWorld(renderer, G) {
       if (runner) {
         at(rbP.x, 0, rbP.z, rbView.group.position);
         const lit = isLit(G, rbP.f, s.t) && !s.result;
-        rbView.lantern.visible = lit;
+        const covered = !lit && separation(G, rbP.f, s.t) < R.friends.snatch;
+        rbView.lantern.visible = lit || covered;
+        rbView.lantern.material.map = glowTexture(lit ? GLOW.gold : GLOW.cover);
+        rbView.lantern.scale.setScalar(lit ? 1.4 : 0.6);
         const aimed = ui.aimFriend === RB_ID;
         const num = friendNumber(s.friends, RB_ID);
-        setMap(rbView.tag.material, tagTexture(`${num} Wingman`, lit ? 'lit' : aimed ? 'aim' : 'ally'));
+        setMap(rbView.tag.material, covered && !aimed ? tagTexture(`${num} Wingman ✕`, 'cover') : tagTexture(`${num} Wingman`, lit ? 'lit' : aimed ? 'aim' : 'ally'));
         sizeTag(rbView.tag, rbView.tag.getWorldPosition(tmp2).distanceTo(head), 0.03);
         rbView.group.lookAt(head.x, 0, head.z);
         rbView.aimRing.visible = aimed;
@@ -664,7 +670,8 @@ export function createWorld(renderer, G) {
     allies.forEach((p, i) => {
       const g = protectorViews[i]; if (!g) return;
       g.visible = !(p.rb && runner);
-      at(p.x, 0.45, p.z, g.position);
+      const pa = s.protectorAt(p); // pushed back toward him as the pocket collapses
+      at(pa.x, 0.45, pa.z, g.position);
     });
 
     // drones
@@ -748,7 +755,8 @@ export function createWorld(renderer, G) {
     // the package: in his throwing hand while he holds it, then flying to the friend with his trail colour
     const holding = phase === 'live' && s.holding;
     if (ui.holdHand && held.parent !== ui.holdHand) { ui.holdHand.add(held); held.position.set(0, 0.06, -0.06); }
-    held.visible = holding && !!ui.holdHand;
+    // still in his hand through the throwing motion
+    held.visible = phase === 'live' && (holding || (s.toss && s.t < s.toss.release)) && !!ui.holdHand;
     const T = s.toss;
     flying.visible = false; snatcher.visible = false;
     if (T && s.t >= T.release && phase !== 'pre') {

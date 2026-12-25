@@ -32,11 +32,10 @@ countdown panel says STEP BACK TO YOUR SPOT in gold and a gold arrow in front of
 clear space of about 2 x 2 m with the Quest boundary set up, and stands in the middle before Enter VR (the Quest's own
 recentre moves his spot). Hand tracking isn't used: the controllers toss.
 
-**To tune after he plays (open):** the drone timings in `content/rooftop/rules.yaml` were set for thumb taps, where a
-step of 0.9 m takes about 0.15 s; real feet are slower. The fairness check (every play can be completed by the right
-play, `npm run validate`) still assumes taps. Level 1 leaves about 0.6 s to get 0.6 m off a locked-on drone's line,
-which a person can do; the top levels leave about 0.35 s, which feet may not. The owner notes which levels feel
-impossible and we tune: a VR-only timing block in `rules.yaml`, and a fairness check with a body-speed mover.
+**Timing for feet (owner, 2026-12-25):** the Quest plays on its own timings (`vr` in `content/rooftop/rules.yaml`:
+slower drones, lock-on earlier), and every play there is checked as fair for someone moving at a person's speed
+(`vr.courier`: a 2.5 m/s shuffle; `npm run validate` sweeps both the iPad and the Quest). Still to tune by playing:
+whether those numbers feel right on his feet, level by level.
 
 ## What carries over from the iPad, and what VR changes
 - Cues keep their colours and shapes: gold lantern + gold tag, red lock-on eye + thick ring + a dashed red line on the
