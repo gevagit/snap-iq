@@ -1,8 +1,9 @@
-// Rooftop Run's music on the Quest (owner, 2026-12-25: upbeat music the whole time he is in the game). An upbeat synth
-// track made in code (no files), from the moment he steps into VR until he leaves it: start card, countdowns, plays,
-// run reports. It builds with his streak, like the iPad's beat (docs/plans/rooftop.md: each catch in a row adds a layer),
-// muffles for a moment on a hit instead of stopping, and goes quiet while the Quest's own menu is open.
-// The game's cues (lock-on blip, the buzz of a drone he can't see) come from the shared sound() and sit on top of it.
+// Rooftop Run's music (owner, 2026-12-25: upbeat, continuous, the whole time he is in the game; on the iPad and the
+// Quest). An upbeat synth track made in code, no files. It plays from the moment he is in Rooftop Run (the iPad's ready
+// screen; stepping into VR on the Quest) until he leaves it: countdowns, plays, run reports. It builds with his
+// streak (docs/plans/rooftop.md: each catch in a row adds a layer), muffles for a moment on a hit instead of stopping,
+// and goes quiet while the game is hidden. It is played by sound() in src/game/rooftop.js, under the game's cues
+// (the buzz of a drone he can't see must stay clear) and behind the same mute button.
 
 const BPM = 124;
 export const SIXTEENTH = 60 / BPM / 4;
@@ -16,7 +17,6 @@ const CHORDS = [
 // the hook (A minor pentatonic), two bars of sixteenths; 0 is a rest
 const E5 = 659.25, D5 = 587.33, C5 = 523.25, A4 = 440, G5 = 783.99;
 const HOOK = [E5, 0, 0, D5, 0, 0, C5, 0, D5, 0, 0, 0, A4, 0, 0, 0, C5, 0, 0, D5, 0, 0, E5, 0, G5, 0, 0, 0, E5, 0, D5, 0];
-const VOLUME = 0.22; // under the game's cues: the buzz of a drone he can't see must stay clear
 
 /** Half a second of white noise from a fixed seed (no Math.random anywhere in the game). */
 export function makeNoise(ac) {
@@ -77,62 +77,53 @@ export function playStep(ac, out, noise, time, step, energy) {
   if (energy >= 3) { const f = HOOK[step % HOOK.length]; if (f) osc('triangle', f, time, SIXTEENTH * 2.4, 0.08, { attack: 0.01 }); }
 }
 
-export function createMusic() {
-  let ac = null, out = null, filter = null, noise = null, timer = 0, next = 0, step = 0, energy = 0, playing = false, paused = false;
-  let muted = false;
-  try { muted = localStorage.getItem('roof-muted') === '1'; } catch { /* storage blocked */ }
-  const level = () => (muted ? 0 : VOLUME);
-  function ensure() {
-    if (ac) return true;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    ac = new AC();
-    filter = ac.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 18000;
-    out = ac.createGain(); out.gain.value = 0;
-    filter.connect(out); out.connect(ac.destination);
-    noise = makeNoise(ac);
-    return true;
-  }
+/**
+ * The music, playing into `destination` of the AudioContext `ac` at `volume`. start() and stop() are for entering
+ * and leaving the game; it keeps time on its own (a scheduler a little ahead of the audio clock).
+ */
+export function createMusic(ac, destination, volume) {
+  let timer = 0, next = 0, step = 0, energy = 0, playing = false, paused = false;
+  const filter = ac.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = 18000;
+  const out = ac.createGain();
+  out.gain.value = 0;
+  filter.connect(out); out.connect(destination);
+  const noise = makeNoise(ac);
   function fadeTo(v, seconds) {
     const t = ac.currentTime;
     out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(v, t + seconds);
   }
   function schedule() {
     if (!playing || paused) return;
-    // never schedule a backlog (after the tab was throttled): skip ahead to now
+    // never schedule a backlog (after the page was throttled): skip ahead to now
     if (next < ac.currentTime) next = ac.currentTime + 0.02;
     while (next < ac.currentTime + 0.15) { playStep(ac, filter, noise, next, step, energy); next += SIXTEENTH; step++; }
   }
   return {
-    /** Inside a click or trigger pull: browsers start audio muted until the person does something. */
-    unlock() { if (ensure() && ac.state === 'suspended') ac.resume().catch(() => {}); },
-    /** Stepping into VR: the music starts and plays until stop(). */
+    /** Entering the game: the music fades in and plays until stop(). */
     start() {
-      if (!ensure()) return;
-      if (ac.state === 'suspended') ac.resume().catch(() => {});
       if (playing) return;
       playing = true; paused = false; step = 0; next = ac.currentTime + 0.1;
-      fadeTo(level(), 1.2);
+      fadeTo(volume, 1.2);
       clearInterval(timer); timer = setInterval(schedule, 25); schedule();
     },
-    /** Leaving VR. */
+    /** Leaving the game. */
     stop() {
-      if (!ac || !playing) return;
+      if (!playing) return;
       playing = false; clearInterval(timer); timer = 0;
       fadeTo(0, 0.4);
     },
-    /** The Quest's menu is open (true) or closed again (false). */
+    /** The game is hidden (true: the iPad app in the background, the Quest's own menu open) or back (false). */
     setPaused(p) {
-      if (!ac || !playing || p === paused) return;
+      if (!playing || p === paused) return;
       paused = p;
-      fadeTo(p ? 0 : level(), p ? 0.25 : 0.6);
+      fadeTo(p ? 0 : volume, p ? 0.25 : 0.6);
       if (!p) next = ac.currentTime + 0.05;
     },
     /** His streak: more layers as it grows, back to the groove when it resets. */
     setEnergy(n) { energy = n; },
     /** A hit: the music muffles for a moment, then comes back. */
     hit() {
-      if (!ac) return;
       const t = ac.currentTime;
       filter.frequency.cancelScheduledValues(t); filter.frequency.setValueAtTime(280, t); filter.frequency.exponentialRampToValueAtTime(18000, t + 1.8);
     },

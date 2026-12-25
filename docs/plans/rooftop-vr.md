@@ -54,12 +54,13 @@ impossible and we tune: a VR-only timing block in `rules.yaml`, and a fairness c
   past 20% of the drone's distance, so a close drone never fills his view.
 
 ## Music (owner, 2026-12-25: upbeat, the whole time he is in the game)
-An upbeat synth track made in code (`src/quest/music.js`, no files): 124 BPM, A minor, F, C, G. It starts when he steps
+An upbeat synth track made in code (`src/game/music.js`, no files, the same on the iPad): 124 BPM, A minor, F, C, G. It starts when he steps
 into VR and plays until he leaves: start card, countdowns, plays, run reports. The groove (kick, claps, offbeat hats,
 pumping bass, chord pads) always plays; his streak adds layers like the iPad's beat (an arpeggio from the first catch,
 the hook from three in a row, sixteenth hats from five). A hit muffles it for a moment instead of stopping it, and it
 goes quiet while the Quest's own menu is open. It sits under the game's cues (the buzz of a drone he can't see must
-stay clear) and follows the iPad's mute setting. The iPad game's music is unchanged.
+stay clear) and follows the iPad's mute setting. The iPad plays the same track (owner, 2026-12-25) from its Rooftop
+Run ready screen until he goes back home.
 
 ## Performance budget (Quest 2: 72 fps or more)
 - The whole skyline is one instanced draw call; one shader paints every facade's windows (brighter with the streak).

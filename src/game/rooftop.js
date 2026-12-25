@@ -5,6 +5,7 @@
 // content/rooftop/rules.yaml; this file draws the city, plays the sound, takes input (touch, keyboard, mouse, game
 // controller) and keeps score. Drawn in 2D canvas, no bought art.
 import { STEP, Run, idealPolicy, idealRb, isLit, separation, tossKeys, friendNumber, report, unlocked, offSign, live, RB_ID } from '../rooftop';
+import { createMusic } from './music.js';
 
 // Two layouts (owner, 2026-11-01), keys by where they sit on the keyboard (e.code), not what they type, so they work
 // with any layout (Hebrew too). Righty: move with the right hand (arrows; the joystick on the right of the iPad), toss
@@ -49,6 +50,7 @@ export function initRooftop(ctx) {
   let ghost = null, look = { jacket: null, trail: null }, guided = true, layout = 'righty';
   const trails = new Map();
   const audio = sound();
+  document.addEventListener('visibilitychange', () => audio.pause(document.hidden));
 
   // ------------------------------------------------------------ sizes and the cached city
   function resize() {
@@ -147,6 +149,8 @@ export function initRooftop(ctx) {
     look.jacket = (un.jackets.find((u) => u.id === st.jacket) || un.jackets[0]).color;
     look.trail = (un.trails.find((u) => u.id === st.trail) || un.trails[0]).color;
     on = true; started = false;
+    // the music (owner, 2026-12-25): on from here until he leaves Rooftop Run, through ready screens and run reports
+    audio.start(); audio.streak(0);
     guided = (st.runs || 0) < 5;
     setLayout(st.layout || 'righty');
     show('roof');
@@ -236,7 +240,6 @@ export function initRooftop(ctx) {
 
   function finish() {
     cancelAnimationFrame(raf);
-    audio.stop();
     const p = progress();
     const st = { ...(p.rooftop || {}) };
     const rep = report(run);
@@ -845,10 +848,10 @@ export function initRooftop(ctx) {
   return { start, end, isOn: () => on };
 }
 
-/** Sound: a synth beat that builds with the streak, and the game's sound effects. Made in code, no files. Shared with
- * the Quest page (src/quest). */
+/** Sound: the music (src/game/music.js, it builds with the streak) and the game's sound effects. Made in code, no
+ * files. Shared with the Quest page (src/quest). */
 export function sound() {
-  let ac = null, master = null, timer = 0, beat = 0, layers = 1, muted = false, next = 0;
+  let ac = null, master = null, music = null, muted = false;
   try { muted = localStorage.getItem('roof-muted') === '1'; } catch { /* storage blocked */ }
   const btn = document.getElementById('rMute');
   const paint = () => { if (btn) { btn.textContent = muted ? '♪̸' : '♪'; btn.setAttribute('aria-pressed', String(!muted)); } };
@@ -858,6 +861,8 @@ export function sound() {
     if (ac) return true;
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
     ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
+    // under the cues: 0.22 overall (0.5 x 0.44), so the buzz of a drone he can't see stays clear
+    music = createMusic(ac, master, 0.44);
     return true;
   }
   function tone(freq, t, dur, type = 'sine', vol = 0.2, slide = 0) {
@@ -873,19 +878,6 @@ export function sound() {
     n.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = hp; v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(f); f.connect(v); v.connect(master); n.start(t); n.stop(t + dur);
   }
-  const BASS = [55, 55, 65.4, 49];
-  function schedule() {
-    const spb = 60 / 118 / 2;
-    while (next < ac.currentTime + 0.2) {
-      const step = beat % 8, bar = Math.floor(beat / 8) % 4;
-      if (step % 2 === 0) tone(110, next, 0.18, 'sine', 0.35, 0.35);
-      if (layers >= 2 && step % 2 === 1) noise(next, 0.04, 0.08, 7000);
-      if (layers >= 3) tone(BASS[bar] * (step === 6 ? 2 : 1), next, spb * 0.9, 'sawtooth', 0.05);
-      if (layers >= 4 && step % 4 === 2) noise(next, 0.12, 0.12, 1500);
-      if (layers >= 5 && (step === 0 || step === 3 || step === 5)) tone([440, 523, 587, 392][bar] * (step === 3 ? 1.5 : 1), next, 0.22, 'triangle', 0.05);
-      next += spb; beat++;
-    }
-  }
   const at = () => ac.currentTime + 0.01;
   let lastBuzz = 0;
   /** A sound in his left or right ear (side -1 or +1). */
@@ -894,16 +886,24 @@ export function sound() {
     if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = side * 0.9; out.connect(p); p.connect(master); } else out.connect(master);
   }
   return {
-    start() { if (!ensure()) return; if (ac.state === 'suspended') ac.resume(); layers = 1; beat = 0; next = ac.currentTime + 0.05; clearInterval(timer); timer = setInterval(schedule, 50); },
-    stop() { clearInterval(timer); timer = 0; },
-    streak(n) { layers = 1 + Math.min(4, Math.floor(n / 2) + (n > 0 ? 1 : 0)); },
+    /** Inside a tap, click or trigger pull: browsers keep audio muted until the person does something. */
+    unlock() { if (ensure() && ac.state === 'suspended') ac.resume(); },
+    /** Into the game: the music fades in and plays until stop(). */
+    start() { if (!ensure()) return; if (ac.state === 'suspended') ac.resume(); music.start(); },
+    /** Out of the game. */
+    stop() { if (music) music.stop(); },
+    /** The game is hidden (the app in the background, the Quest's menu open) or back. */
+    pause(hidden) { if (music) music.setPaused(hidden); },
+    /** His streak: the music adds layers as it grows. */
+    streak(n) { if (music) music.setEnergy(n); },
+    get music() { return music; },
     toss() { if (ac) noise(at(), 0.18, 0.2, 2500); },
     catch(n) { if (!ac) return; const b = 660 * Math.pow(2, Math.min(n, 8) / 12); tone(b, at(), 0.25, 'triangle', 0.18); tone(b * 1.5, at() + 0.08, 0.3, 'triangle', 0.15); },
     drop() { if (ac) tone(220, at(), 0.3, 'triangle', 0.12, 0.6); },
     near() { if (ac) { noise(at(), 0.25, 0.25, 1200); tone(900, at(), 0.2, 'sine', 0.08, 2); } },
     clutch() { if (ac) { noise(at(), 0.3, 0.3, 900); [880, 1320, 1760].forEach((f, i) => tone(f, at() + i * 0.05, 0.18, 'square', 0.05)); } },
     lock() { if (ac) tone(1760, at(), 0.06, 'square', 0.04); },
-    hit() { if (!ac) return; tone(120, at(), 0.5, 'sawtooth', 0.3, 0.3); noise(at(), 0.4, 0.3, 300); clearInterval(timer); },
+    hit() { if (!ac) return; tone(120, at(), 0.5, 'sawtooth', 0.3, 0.3); noise(at(), 0.4, 0.3, 300); music.hit(); },
     level() { if (!ac) return; [523, 659, 784].forEach((f, i) => tone(f, at() + i * 0.07, 0.2, 'triangle', 0.12)); },
     snap() { if (ac) { tone(180, at(), 0.12, 'square', 0.12, 0.5); noise(at(), 0.08, 0.15, 2000); } },
     strain() { if (ac) tone(300, at(), 0.25, 'sawtooth', 0.05, 1.6); },

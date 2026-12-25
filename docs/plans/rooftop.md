@@ -67,6 +67,13 @@ whose lantern lights; a catch sends him leaping to the next roof. **A hit or a s
 - **Ghost and unlocks:** a bar shows him ahead of or behind his best run at the same moment; his best score unlocks
   jacket and trail colours (all drawn in code), picked in the locker on the home screen.
 
+## Music
+Owner, 2026-12-25: upbeat music the whole time he is in Rooftop Run, from the ready screen through every play and run
+report until he goes back home (`src/game/music.js`, made in code, the same track on the Quest). The groove always
+plays; the streak adds layers (an arpeggio from the first catch, the hook from three in a row, sixteenth hats from
+five). A hit muffles it for a moment instead of stopping it; it is quiet while the app is in the background, sits
+under the game's cues and follows the mute button.
+
 ## Scoring
 Catch: 100 + 40 per second left on the hot clock, times the streak (1 + 0.25 per catch in a row, up to ×4).
 Near miss: 25 times the streak. All numbers in `content/rooftop/rules.yaml`, for the owner to tune by playing.
