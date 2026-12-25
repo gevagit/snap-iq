@@ -336,13 +336,25 @@ describe('Rooftop Run: a real rep (owner, 2026-12-25)', () => {
     return { r, f: r.friends.find((f) => f.windows[0] && f.windows[0][0] > 1 && f.windows[0][1] - f.windows[0][0] > 2)! };
   };
 
-  it('the ball takes a real throwing motion: a drone that gets him before it is out is a strip-sack', () => {
+  it('the ball is out the moment he throws: a hit while he holds it ends the run, a hit after the throw never does', () => {
+    expect(g.r.toss.release).toBe(0); // owner, 2026-12-25, after playing
     const { s, id } = inside();
-    const hitAt = through(s, id, null).result!.t;
-    const strip = until(s.clone(), hitAt - g.r.toss.release * 0.5);
-    strip.act({ kind: 'toss', target: strip.friends[0]!.id });
-    until(strip, 10);
-    expect(strip.result).toMatchObject({ kind: 'hit', by: id, strip: true });
+    const held = through(s, id, null);
+    expect(held.result).toMatchObject({ kind: 'hit', by: id, strip: false });
+    const hitAt = held.result!.t;
+    const thrown = until(s.clone(), hitAt - 0.05); // he throws a moment before it gets him
+    thrown.act({ kind: 'toss', target: thrown.friends[0]!.id });
+    until(thrown, 10);
+    expect(thrown.result?.kind).not.toBe('hit');
+    expect(thrown.lateHits).toBe(1);
+    // a windup, if the owner ever sets one, makes a hit inside it a strip-sack
+    const wound = { ...g, r: { ...g.r, toss: { ...g.r.toss, release: 0.35 } } };
+    const w = new RoundSim(wound, s.round, null);
+    for (const d of w.drones) if (d.id !== id) d.freeT = Infinity;
+    until(w, hitAt - 0.15);
+    w.act({ kind: 'toss', target: w.friends[0]!.id });
+    until(w, 10);
+    expect(w.result).toMatchObject({ kind: 'hit', by: id, strip: true });
   });
 
   it('once the ball is out a hit is a late hit: the throw stands, and just after the release it is GOT IT OUT', () => {

@@ -471,10 +471,22 @@ export function createWorld(renderer, G) {
   }
 
   // ---------------- head-locked cues: a glow at the edge of his view for a drone he can't see, and full-view flashes
-  const edgeTex = canvasTexture(128, 8, (x, w, h) => { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,1)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
-  const edgeL = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.9), additive(LOCK, 0)), edgeR = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.9), additive(LOCK, 0));
-  edgeR.material.map = edgeTex; edgeL.material.map = edgeTex.clone(); edgeL.material.map.repeat.x = -1; edgeL.material.map.offset.x = 1; edgeL.material.map.wrapS = THREE.RepeatWrapping; edgeL.material.map.needsUpdate = true;
-  edgeL.position.set(-0.36, 0, -0.5); edgeR.position.set(0.36, 0, -0.5);
+  // a soft glow bright at the outer edge of his view, fading to nothing toward the middle and at the top and bottom
+  // (two textures, one per side: never a hard-edged panel)
+  const edgeTexture = (outer) => canvasTexture(128, 128, (x, w, h) => {
+    const gx = x.createLinearGradient(0, 0, w, 0), o = (u) => (outer === 'left' ? u : 1 - u);
+    gx.addColorStop(o(0), 'rgba(255,255,255,0)');
+    gx.addColorStop(o(0.15), 'rgba(255,255,255,1)');
+    gx.addColorStop(o(1), 'rgba(255,255,255,0)');
+    x.fillStyle = gx; x.fillRect(0, 0, w, h);
+    x.globalCompositeOperation = 'destination-in';
+    const gy = x.createLinearGradient(0, 0, 0, h);
+    gy.addColorStop(0, 'rgba(0,0,0,0)'); gy.addColorStop(0.3, 'rgba(0,0,0,1)'); gy.addColorStop(0.7, 'rgba(0,0,0,1)'); gy.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gy; x.fillRect(0, 0, w, h);
+  });
+  const edgeL = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.8), additive(LOCK, 0)), edgeR = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.8), additive(LOCK, 0));
+  edgeL.material.map = edgeTexture('left'); edgeR.material.map = edgeTexture('right');
+  edgeL.position.set(-0.4, 0, -0.5); edgeR.position.set(0.4, 0, -0.5);
   for (const e of [edgeL, edgeR]) { e.material.depthTest = false; e.renderOrder = 90; camera.add(e); }
   const flash = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 8), basic(0x000000, { side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
   flash.renderOrder = 100; camera.add(flash);
@@ -800,8 +812,8 @@ export function createWorld(renderer, G) {
     const nearMiss = ui.nearMiss;
     edgeL.material.color.set(nearMiss && nearMiss.side < 0 ? 0xffffff : LOCK);
     edgeR.material.color.set(nearMiss && nearMiss.side > 0 ? 0xffffff : LOCK);
-    edgeL.material.opacity = Math.max(0.6 * left * flickL, nearMiss && nearMiss.side < 0 ? nearMiss.a : 0);
-    edgeR.material.opacity = Math.max(0.6 * right * flickR, nearMiss && nearMiss.side > 0 ? nearMiss.a : 0);
+    edgeL.material.opacity = Math.max(0.5 * left * flickL, nearMiss && nearMiss.side < 0 ? nearMiss.a : 0);
+    edgeR.material.opacity = Math.max(0.5 * right * flickR, nearMiss && nearMiss.side > 0 ? nearMiss.a : 0);
 
     flash.material.color.set(ui.flash.color); flash.material.opacity = ui.flash.opacity;
     flash.visible = ui.flash.opacity > 0.001;

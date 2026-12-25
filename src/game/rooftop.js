@@ -48,7 +48,7 @@ export function initRooftop(ctx) {
   let run = null, raf = 0, last = 0, acc = 0, policy = null, policySim = null, on = false, started = false;
   let W = 0, H = 0, DPR = 1, F = 1, layers = null;
   let gpPrev = [];
-  const fx = { dropT: -9, dropWhy: null, snapT: -9, edgeT: -9, missT: -9, tapT: -9, tapX: 0, tapZ: 0, shakeT: -9, nearT: -9, nearSide: 0, catchT: -9, catchAt: null, popT: -9, commitT: -9, overT: -9, deadT: -9, level: 0, levelT: -9 };
+  const fx = { lateT: -9, dropT: -9, dropWhy: null, snapT: -9, edgeT: -9, missT: -9, tapT: -9, tapX: 0, tapZ: 0, shakeT: -9, nearT: -9, nearSide: 0, catchT: -9, catchAt: null, popT: -9, commitT: -9, overT: -9, deadT: -9, level: 0, levelT: -9 };
   let ghost = null, look = { jacket: null, trail: null }, guided = true, layout = 'righty';
   const trails = new Map();
   const audio = sound();
@@ -225,6 +225,8 @@ export function initRooftop(ctx) {
     if (e.kind === 'commit') { fx.commitT = run.clock; audio.lock(); }
     if (e.kind === 'clutch') { fx.nearT = run.clock; audio.clutch(); }
     if (e.kind === 'release') audio.toss();
+    // a drone got to him after the ball was out: a late hit, counted, the run goes on
+    if (e.kind === 'late') { fx.lateT = run.clock; audio.late(); }
   }
   function onResult(res) {
     if (res.kind === 'catch') { fx.catchT = run.clock; audio.catch(run.streak); }
@@ -273,7 +275,7 @@ export function initRooftop(ctx) {
       `<li><b>Drones dodged</b><span>${rep.dodged} · edges beaten ${rep.edges}</span></li>`,
       `<li><b>Missed lanterns</b><span>${rep.missed}</span></li>`,
       `<li><b>Incomplete</b><span>${rep.incompletions}</span></li>`,
-      rep.lateHits ? `<li><b>Hung in and got it out</b><span>${rep.gotItOut} of ${rep.lateHits} late hits</span></li>` : '',
+      rep.lateHits ? `<li><b>Hits after the throw</b><span>${rep.lateHits} · ${rep.gotItOut} just as it left</span></li>` : '',
       rep.reads ? `<li><b>Wingman calls</b><span>${rep.readsRight} of ${rep.reads} right · ${rep.pickups} pickups</span></li>` : '',
       side(rep.bySide.off, 'Blind side'), side(rep.bySide.throwing, 'Throwing side'),
       cause ? `<li class="tip"><span>${cause}</span></li>` : '',
@@ -450,7 +452,9 @@ export function initRooftop(ctx) {
     // no banner saying how many come (owner, 2026-11-03): he sees it. A dead play (nobody left to throw to) says so.
     const sinceDrop = run.clock - fx.dropT, inc = run.phase !== 'pre' && sinceDrop >= 0 && sinceDrop < 1.2;
     const dead = !inc && run.phase !== 'pre' && run.clock - fx.deadT >= 0 && run.clock - fx.deadT < 1.2;
-    $('rWave').classList.toggle('on', dead || inc);
+    const sinceLate = run.clock - fx.lateT, lateHit = !inc && !dead && run.phase !== 'pre' && sinceLate >= 0 && sinceLate < 1;
+    $('rWave').classList.toggle('on', dead || inc || lateHit);
+    if (lateHit) { setText('rWaveName', 'LATE HIT'); setText('rWaveHint', 'the ball was already out: the run goes on'); }
     if (dead) { setText('rWaveName', 'NOBODY OPEN'); setText('rWaveHint', 'every lantern went out: toss sooner'); }
     if (inc) { setText('rWaveName', 'INCOMPLETE'); setText('rWaveHint', fx.dropWhy === 'feet' ? 'it sailed: set your feet before you throw' : fx.dropWhy === 'late' ? 'his window shut before it got there' : 'his lantern wasn\'t fully gold yet'); }
     // first runs: say what to do right now
@@ -920,6 +924,8 @@ export function sound() {
     strain() { if (ac) tone(300, at(), 0.25, 'sawtooth', 0.05, 1.6); },
     pickup() { if (ac) { tone(140, at(), 0.2, 'square', 0.15, 0.6); noise(at(), 0.1, 0.2, 600); } },
     missed() { if (ac) tone(330, at(), 0.25, 'triangle', 0.08, 0.7); },
+    /** A late hit (the ball was already out): a thud, nothing like the end of a run. */
+    late() { if (ac) { tone(110, at(), 0.22, 'sawtooth', 0.14, 0.5); noise(at(), 0.18, 0.18, 500); } },
     edge(side) { if (ac) panned(side, () => { const o = ac.createOscillator(), v = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(220, at()); o.frequency.exponentialRampToValueAtTime(520, at() + 0.35); v.gain.setValueAtTime(0.12, at()); v.gain.exponentialRampToValueAtTime(0.0001, at() + 0.4); o.connect(v); o.start(at()); o.stop(at() + 0.42); return v; }); },
     buzz(side, near) {
       // an edge he can't see: a buzz in that ear, louder as it closes (a few times a second)

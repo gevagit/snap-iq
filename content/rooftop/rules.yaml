@@ -104,8 +104,10 @@ friends:
     depth: 3.6         # this far in front of where he starts (past the line)
 
 toss:
-  release: 0.35        # from the button to the package leaving his hand: a real throwing motion (owner, 2026-12-25).
-                       # A drone that gets him before then is a strip-sack; one after it is a late hit, the throw stands
+  release: 0           # from the button (the trigger on the Quest) to the package leaving his hand. Owner, 2026-12-25,
+                       # after playing: the ball is out the moment he throws, and after that a hit never ends the run (a
+                       # late hit, counted). Only a hit while he holds it, or an interception, ends a run. A windup here
+                       # would make a hit inside it a strip-sack.
   speed: 24
   feet: 1.2            # still moving faster than this (m/s) when it leaves his hand, the throw sails: set your feet
 

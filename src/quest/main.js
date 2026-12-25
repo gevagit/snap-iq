@@ -82,9 +82,9 @@ function headPose() {
 // ------------------------------------------------------------------ the run
 let run = null, started = false, reportShown = false, acc = 0, last = performance.now();
 let policy = null, policySim = null, preT = 0, guided = true, ghost = null, rep = null;
-const fx = { wallFade: -9, boardAt: -9, roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, dropT: -9, dropWhy: null, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 };
+const fx = { wallFade: -9, boardAt: -9, roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, lateT: -9, dropT: -9, dropWhy: null, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 };
 /** Effect times are on the game clock, which starts again at 0 with every run: forget the last run's. */
-const resetFx = () => Object.assign(fx, { roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, dropT: -9, dropWhy: null, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 });
+const resetFx = () => Object.assign(fx, { roundT: -9, popT: -9, levelT: -9, level: 0, deadT: -9, lateT: -9, dropT: -9, dropWhy: null, overT: -9, hitT: -9, catchT: -9, nearT: -9, nearSide: 0 });
 /** How far into an effect we are (0 to 1), or -1 when it isn't running now. */
 const ago = (t, t0, length) => (t >= t0 && t - t0 < length ? (t - t0) / length : -1);
 /** A board button (start, run again, leave) ignores presses this long after it appears, so a trigger pulled
@@ -147,6 +147,8 @@ function onEvent(e, sim) {
   if (e.kind === 'commit') { audio.lock(); pulseAll(0.15, 25); }
   if (e.kind === 'clutch') { audio.clutch(); pulseAll(0.6, 100); }
   if (e.kind === 'release') audio.toss();
+  // a drone got to him after the ball was out: a late hit, felt and counted, the run goes on
+  if (e.kind === 'late') { fx.lateT = run.clock; audio.late(); pulseAll(0.5, 120); }
 }
 function onResult(res) {
   if (res.kind === 'catch') { fx.catchT = run.clock; audio.catch(run.streak); pulse(throwing(), 0.7, 90); }
@@ -357,6 +359,8 @@ function panels() {
     } else if (run.phase !== 'pre' && ago(run.clock, fx.dropT, 1.2) >= 0) {
       big = 'INCOMPLETE'; kind = 'warn';
       small = fx.dropWhy === 'feet' ? 'it sailed: set your feet before you throw' : fx.dropWhy === 'late' ? 'his window shut before it got there' : "his lantern wasn't fully gold yet";
+    } else if (run.phase !== 'pre' && ago(run.clock, fx.lateT, 1.0) >= 0) {
+      big = 'LATE HIT'; small = 'the ball was already out: the run goes on'; kind = 'warn';
     } else if (run.phase !== 'pre' && ago(run.clock, fx.deadT, 1.2) >= 0) {
       big = 'NOBODY OPEN'; small = 'every lantern went out: toss sooner'; kind = 'warn';
     } else if (guided && run.phase === 'live') {
@@ -412,7 +416,7 @@ function panels() {
       const rows = [
         ['Deliveries', `${rep.deliveries} · level ${rep.level}`], ['Near misses · made him miss', `${rep.nearMisses} · ${rep.clutches}`],
         ['Drones dodged', `${rep.dodged} · edges beaten ${rep.edges}`], ['Missed lanterns · incomplete', `${rep.missed} · ${rep.incompletions}`],
-        ...(rep.lateHits ? [['Hung in and got it out', `${rep.gotItOut} of ${rep.lateHits} late hits`]] : []),
+        ...(rep.lateHits ? [['Hits after the throw', `${rep.lateHits} · ${rep.gotItOut} just as it left`]] : []),
         ...(rep.reads ? [['Wingman calls', `${rep.readsRight} of ${rep.reads} right · ${rep.pickups} pickups`]] : []),
         ['Blind side', `${rep.bySide.off.caught} of ${rep.bySide.off.lit} lanterns`], ['Throwing side', `${rep.bySide.throwing.caught} of ${rep.bySide.throwing.lit} lanterns`],
       ];

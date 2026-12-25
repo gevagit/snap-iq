@@ -69,9 +69,11 @@ whose lantern lights; a catch sends him leaping to the next roof. **A hit or a s
 
 ## A real rep (owner, 2026-12-25)
 Eight changes so each play feels like a rep, with the same drones, lanterns, protectors and friends:
-1. **A real throwing motion:** the package leaves his hand `toss.release` (0.35 s) after the button. A drone that gets
-   him before then is a **strip-sack** (run over); one that gets to him after is a **late hit**: the throw stands, and
-   if it was within `scoring.got_it_out.window` of the release, **GOT IT OUT** scores (he hung in and delivered).
+1. **Once the ball is out, a hit can't end the run** (owner, 2026-12-25, after playing; it first had a 0.35 s windup,
+   which felt like being hit after throwing): the package leaves his hand the moment he throws (`toss.release` 0). A
+   drone that gets to him after that is a **late hit**: counted (LATE HIT, a thud, a buzz on the Quest), the throw
+   stands, and within `scoring.got_it_out.window` of the release **GOT IT OUT** scores. A run ends only on a hit while he
+   holds the package, or an interception. A windup set in `toss.release` would make a hit inside it a strip-sack.
 2. **Gold when it leaves and when it gets there:** a catch needs his lantern gold at release and still gold at arrival.
 3. **Blue is covered:** a covered friend's lantern and tag are blue, with an X. Thrown at blue (the watcher on him) is an
    **interception**; into a window that shuts before the package arrives, picked off (watcher on him) or **incomplete**.
