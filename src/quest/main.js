@@ -10,6 +10,7 @@ import { STEP, Run, makeGame, idealPolicy, idealRb, isLit, friendNumber, report,
 import { sound } from '../game/rooftop.js';
 import { aimPick, earOf } from './controls';
 import { createWorld, roundRect } from './world.js';
+import { createMusic } from './music.js';
 
 const params = new URLSearchParams(location.search);
 const autoplay = params.get('autoplay') === '1';
@@ -39,7 +40,8 @@ renderer.xr.setReferenceSpaceType('local-floor');
 renderer.xr.setFoveation(1); // sharper in the middle of each eye, cheaper at the edges
 $('stage').appendChild(renderer.domElement);
 const world = createWorld(renderer, G);
-const audio = sound();
+const audio = sound(); // the game's cues, shared with the iPad
+const music = createMusic(); // the Quest's soundtrack: on from stepping into VR until leaving it
 
 const ctrls = [0, 1].map((i) => {
   const ray = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i);
@@ -103,6 +105,7 @@ function newRun() {
   world.setLook((un.jackets.find((u) => u.id === st.jacket) || un.jackets[0]).color, (un.trails.find((u) => u.id === st.trail) || un.trails[0]).color);
   started = false; reportShown = false; acc = 0; taps.length = 0;
   resetFx();
+  music.setEnergy(0);
   newRound();
   fx.roundT = -9;
 }
@@ -111,7 +114,6 @@ function newRound() { world.newRound(run); preT = run.clock; fx.roundT = run.clo
 function go() {
   if (started || !run) return;
   started = true; reportShown = false;
-  audio.start();
   preT = run.clock;
   last = performance.now(); acc = 0;
 }
@@ -151,11 +153,10 @@ function onResult(res) {
   if (res.kind === 'catch') { fx.catchT = run.clock; audio.catch(run.streak); pulse(throwing(), 0.7, 90); }
   if (res.kind === 'drop' || res.kind === 'dead') audio.drop();
   if (res.kind === 'dead') fx.deadT = run.clock;
-  if (res.kind === 'hit' || res.kind === 'snatch') { fx.hitT = run.clock; fx.overT = run.clock; audio.hit(); pulseAll(1, 300); }
+  if (res.kind === 'hit' || res.kind === 'snatch') { fx.hitT = run.clock; fx.overT = run.clock; audio.hit(); music.hit(); pulseAll(1, 300); }
 }
 
 function finish() {
-  audio.stop();
   const st = { ...(progress().rooftop || {}) };
   rep = report(run);
   const before = unlocked(G, st.best || 0);
@@ -253,7 +254,7 @@ renderer.setAnimationLoop((time, xrFrame) => {
       if (phase === 'live' && run.phase !== 'live') onResult(before.result);
       if (run.sim !== before && run.phase === 'pre') { newRound(); if (run.level > level) { fx.level = run.level; fx.levelT = run.clock; audio.level(); } }
       if (run.pop !== pop) fx.popT = run.clock;
-      if (run.streak !== streak) audio.streak(run.streak);
+      if (run.streak !== streak) music.setEnergy(run.streak);
     }
   } else if (started && run.phase === 'over') {
     run.clock += dt; // keep the hit beat moving, then the run report
@@ -446,12 +447,16 @@ async function vrSupported() {
 }
 async function enterVR() {
   // unlock sound inside the click (browsers start audio muted until a tap)
-  audio.start(); audio.stop();
+  audio.start(); audio.stop(); music.unlock();
   const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
   await renderer.xr.setSession(session);
 }
 renderer.xr.addEventListener('sessionstart', () => {
   document.body.classList.add('in-vr');
+  music.start();
+  // quiet while the Quest's own menu is open
+  const session = renderer.xr.getSession();
+  session?.addEventListener('visibilitychange', () => music.setPaused(session.visibilityState !== 'visible'));
   if (reportShown || started) newRun();
   fx.wallFade = performance.now() / 1000; // fade in
   for (const p of Object.values(world.panels)) p.reset();
@@ -460,6 +465,7 @@ renderer.xr.addEventListener('sessionstart', () => {
 renderer.xr.addEventListener('sessionend', () => {
   document.body.classList.remove('in-vr');
   audio.stop();
+  music.stop();
   if (started || reportShown) newRun();
   onResize();
   renderStatus();
@@ -488,4 +494,4 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fo
 // ?autoplay=1 on a computer: watch the right play run itself (for testing the Quest page without a headset)
 if (autoplay && !params.has('emulate')) { document.body.classList.add('in-vr'); go(); }
 // handy in the browser console
-window.rooftopVR = { get run() { return run; }, world, renderer, go, again };
+window.rooftopVR = { get run() { return run; }, world, renderer, go, again, music };
