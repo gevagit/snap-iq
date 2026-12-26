@@ -6,7 +6,7 @@
 // game point (x, y, z) is drawn at (x, y, -z).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { isLit, separation, friendNumber, live, RB_ID } from '../rooftop';
+import { lanternOf, separation, friendNumber, live, RB_ID } from '../rooftop';
 import { earOf } from './controls';
 
 const GOLD = 0xffd84d, GOLD_CORE = 0xfff4c2, HUNT = 0x3fe0ff, LOCK = 0xff3b6b, PINK = 0xff4fb8, ALLY = 0x5b8def, ALLY_LINE = 0x9cc1ff;
@@ -159,8 +159,8 @@ function tagTexture(label, mode) {
     const tex = canvasTexture(W, 96, (x, w, h) => {
       x.font = `800 58px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
       const tw = w - 8;
-      // gold: open; blue with an X: covered (throwing at it is picked off); white: the one he points at
-      const fill = mode === 'lit' ? '#FFD84D' : mode === 'ally' ? '#9CC1FF' : mode === 'aim' ? '#FFFFFF' : mode === 'cover' ? 'rgba(28,52,150,0.92)' : 'rgba(10,8,20,0.82)';
+      // gold: open (a throw now is caught); orange with "!": closing (too late); blue with an X: covered
+      const fill = mode === 'lit' ? '#FFD84D' : mode === 'ally' ? '#9CC1FF' : mode === 'closing' ? '#FF8A1E' : mode === 'cover' ? 'rgba(28,52,150,0.92)' : 'rgba(10,8,20,0.82)';
       x.fillStyle = fill; roundRect(x, (w - tw) / 2, 8, tw, h - 16, 18); x.fill();
       x.strokeStyle = mode === 'idle' ? 'rgba(255,255,255,0.4)' : mode === 'cover' ? '#7FA2FF' : fill; x.lineWidth = 4; x.stroke();
       x.fillStyle = mode === 'idle' || mode === 'cover' ? '#FFFFFF' : '#140E06'; x.fillText(label, w / 2, h / 2 + 3);
@@ -171,7 +171,7 @@ function tagTexture(label, mode) {
   return tagCache.get(k);
 }
 /** Size a tag so it reads the same at any distance (`h` metres tall per metre away). */
-function sizeTag(sprite, distance, h = 0.034) { const a = sprite.material.map?.userData.aspect ?? 1; sprite.scale.set(h * distance * a, h * distance, 1); }
+function sizeTag(sprite, distance, h = 0.042) { const a = sprite.material.map?.userData.aspect ?? 1; sprite.scale.set(h * distance * a, h * distance, 1); }
 /** Swap a sprite's picture; three.js only needs to rebuild the material when it gets its first one. */
 function setMap(material, tex) {
   if (material.map === tex) return;
@@ -626,32 +626,32 @@ export function createWorld(renderer, G) {
     // friends, their lanterns, tags and watchers
     for (const v of friendViews.values()) {
       const f = s.friends.find((x) => x.id === v.f.id) || v.f;
-      const lit = isLit(G, f, s.t) && !s.result && phase !== 'pre';
-      // covered: his watcher on him, lantern blue (throwing at it is picked off)
-      const covered = !lit && separation(G, f, s.t) < R.friends.snatch;
+      // what his lantern says for a throw now, from where he stands (the engine's lanternOf): gold is always caught
+      const lan = s.result || phase === 'pre' ? { state: 'covered', closing: 0 } : lanternOf(G, f, s.t, s);
+      const lit = lan.state === 'open', closing = lan.state === 'closing';
       const wave = lit ? Math.sin(t * 9) * 0.12 : 0;
-      // lantern up and waving when lit, down by his side when not
-      const lx = f.drift * -0.42, ly = lit ? 2.05 + wave : 1.0;
+      // lantern up and waving when open, coming down as it closes, down by his side when covered
+      const lx = f.drift * -0.42, ly = lit ? 2.05 + wave : closing ? 2.05 - 0.9 * lan.closing : 1.0;
       v.lantern.position.set(lx, ly, 0.12); v.lanternGlow.position.copy(v.lantern.position);
-      v.lantern.material.color.set(lit ? GOLD_CORE : covered ? 0xaabfff : 0xb08a2a);
-      v.lanternGlow.material.map = glowTexture(lit || !covered ? GLOW.gold : GLOW.cover);
-      v.lanternGlow.scale.setScalar(lit ? 2.4 * (1 + Math.sin(t * 8) * 0.08) : covered ? 0.7 : 0.5);
-      v.lanternGlow.material.opacity = lit ? 0.95 : 0.8;
-      v.rim.material.color.set(lit ? GOLD : v.trim); v.rim.material.opacity = lit ? 0.8 : 0.45;
+      v.lantern.material.color.set(lit ? GOLD_CORE : closing ? 0xff8a1e : 0x4d7cff);
+      v.lanternGlow.material.map = glowTexture(lit ? GLOW.gold : closing ? GLOW.watch : GLOW.cover);
+      v.lanternGlow.scale.setScalar(lit ? 2.4 * (1 + Math.sin(t * 8) * 0.08) : closing ? 1.6 * (0.85 + 0.15 * Math.sin(t * 24)) : 1.2);
+      v.lanternGlow.material.opacity = lit ? 0.95 : closing ? 0.9 - 0.4 * lan.closing : 0.85;
+      v.rim.material.color.set(lit ? GOLD : closing ? 0xff8a1e : v.trim); v.rim.material.opacity = lit || closing ? 0.8 : 0.45;
       // the arm, shoulder to lantern
       tmp.set(0, 1.42, 0.05); tmp2.copy(v.lantern.position).sub(tmp);
       v.arm.position.copy(tmp); v.arm.quaternion.setFromUnitVectors(unitY, tmp2.clone().normalize()); v.arm.scale.set(1, tmp2.length(), 1);
-      // tag: his number, gold when lit, white while he is aimed at
+      // tag: his number in his lantern's colour, always (pointing at him shows as the white ring, never hides it)
       const aimed = ui.aimFriend === f.id && phase === 'live';
       const num = friendNumber(s.friends, f.id);
-      setMap(v.tag.material, covered && !aimed ? tagTexture(`${num || ''} ✕`, 'cover') : tagTexture(String(num || ''), lit ? 'lit' : aimed ? 'aim' : 'idle'));
+      setMap(v.tag.material, lit ? tagTexture(String(num || ''), 'lit') : closing ? tagTexture(`${num || ''} !`, 'closing') : tagTexture(`${num || ''} ✕`, 'cover'));
       at(f.x, f.rise + 2.85 * FRIEND_SCALE, f.z + 0.5, v.tag.position);
       const dist = v.tag.position.distanceTo(head);
       sizeTag(v.tag, dist);
       v.aimRing.visible = aimed;
       if (aimed) { at(f.x, f.rise + 1.2 * FRIEND_SCALE, f.z + 0.5, v.aimRing.position); v.aimRing.scale.setScalar(0.06 * dist); v.aimRing.lookAt(head); }
-      // his watcher: tight on him, drifting off when the lantern lights
-      const sep = separation(G, f, s.t);
+      // his watcher: tight on him, drifting off when the lantern lights, coming back as it closes
+      const sep = separation(G, f, s.t) * (1 - 0.7 * lan.closing) + R.friends.watcher.tight * 0.7 * lan.closing;
       at(f.x + f.drift * sep, f.rise + 1.7 * FRIEND_SCALE + Math.sin(t * 3 + f.x) * 0.12, f.z + 0.2, v.watcher.position);
       v.watcher.lookAt(head);
     }
@@ -662,14 +662,14 @@ export function createWorld(renderer, G) {
       rbView.group.visible = !!runner;
       if (runner) {
         at(rbP.x, 0, rbP.z, rbView.group.position);
-        const lit = isLit(G, rbP.f, s.t) && !s.result;
-        const covered = !lit && separation(G, rbP.f, s.t) < R.friends.snatch;
-        rbView.lantern.visible = lit || covered;
-        rbView.lantern.material.map = glowTexture(lit ? GLOW.gold : GLOW.cover);
-        rbView.lantern.scale.setScalar(lit ? 1.4 : 0.6);
+        const lan = s.result ? { state: 'covered' } : lanternOf(G, rbP.f, s.t, s);
+        const lit = lan.state === 'open', closing = lan.state === 'closing';
+        rbView.lantern.visible = true;
+        rbView.lantern.material.map = glowTexture(lit ? GLOW.gold : closing ? GLOW.watch : GLOW.cover);
+        rbView.lantern.scale.setScalar(lit ? 1.4 : closing ? 1.0 : 0.8);
         const aimed = ui.aimFriend === RB_ID;
         const num = friendNumber(s.friends, RB_ID);
-        setMap(rbView.tag.material, covered && !aimed ? tagTexture(`${num} Wingman ✕`, 'cover') : tagTexture(`${num} Wingman`, lit ? 'lit' : aimed ? 'aim' : 'ally'));
+        setMap(rbView.tag.material, lit ? tagTexture(`${num} Wingman`, 'lit') : closing ? tagTexture(`${num} Wingman !`, 'closing') : tagTexture(`${num} Wingman ✕`, 'cover'));
         sizeTag(rbView.tag, rbView.tag.getWorldPosition(tmp2).distanceTo(head), 0.03);
         rbView.group.lookAt(head.x, 0, head.z);
         rbView.aimRing.visible = aimed;

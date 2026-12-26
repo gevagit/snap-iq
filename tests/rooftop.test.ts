@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadRawContent } from '../src/content/load';
 import { parsePlayContent } from '../src/play/content';
 import {
-  Run, RoundSim, STEP, checkRules, draftRound, friendNumber, friendsOf, idealPolicy, idealRb, isLit, makeGame, makeRound,
+  Run, RoundSim, STEP, checkRules, draftRound, friendNumber, friendsOf, idealPolicy, idealRb, isLit, lanternOf, makeGame, makeRound,
   report, runRound, separation, sweepRooftop, tossKeys, unlocked, RB_ID,
   type Action, type Friend, type Input, type Round, type SimEvent,
 } from '../src/rooftop';
@@ -391,6 +391,29 @@ describe('Rooftop Run: a real rep (owner, 2026-12-25)', () => {
     until(late, 20);
     expect(['snatch', 'drop']).toContain(late.result?.kind);
     expect(late.result).toMatchObject({ why: 'late' });
+  });
+
+  it('the lantern tells the truth: gold is always caught, orange (closing) never is, blue is picked off or falls', () => {
+    const seen = { open: 0, closing: 0, covered: 0 };
+    for (let i = 0; i < 3; i++) {
+      const r = makeRound(g, 2 + i * 4, 4400 + i);
+      for (let t = 0; t < 6; t += 0.1) {
+        for (const f of r.friends) {
+          const s = until(quiet(r), t);
+          if (s.result) break;
+          const { state } = lanternOf(g, f, s.t, s);
+          s.act({ kind: 'toss', target: f.id });
+          const res = until(s, 20).result;
+          seen[state]++;
+          if (state === 'open') expect(res?.kind).toBe('catch');
+          if (state === 'closing') { expect(['snatch', 'drop']).toContain(res?.kind); expect(res).toMatchObject({ why: 'late' }); }
+          if (state === 'covered') expect(['snatch', 'drop']).toContain(res?.kind);
+        }
+      }
+    }
+    expect(seen.open).toBeGreaterThan(0);
+    expect(seen.closing).toBeGreaterThan(0);
+    expect(seen.covered).toBeGreaterThan(0);
   });
 
   it('a throw on the run sails: still moving fast when it leaves his hand, a gold lantern falls incomplete', () => {

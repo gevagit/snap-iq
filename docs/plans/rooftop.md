@@ -75,9 +75,11 @@ Eight changes so each play feels like a rep, with the same drones, lanterns, pro
    stands, and within `scoring.got_it_out.window` of the release **GOT IT OUT** scores. A run ends only on a hit while he
    holds the package, or an interception. A windup set in `toss.release` would make a hit inside it a strip-sack.
 2. **Gold when it leaves and when it gets there:** a catch needs his lantern gold at release and still gold at arrival.
-3. **Blue is covered:** a covered friend's lantern and tag are blue, with an X. Thrown at blue (the watcher on him) is an
-   **interception**; into a window that shuts before the package arrives, picked off (watcher on him) or **incomplete**.
-   Incomplete ends the play and resets the streak; the run goes on.
+3. **The lantern tells the truth** (owner, 2026-12-26: interceptions looked exactly like gold throws): `lanternOf` says
+   what a throw right now, from where he stands, would do, and both renderers draw only that. **Gold**: caught.
+   **Orange with "!"**: lit but closing, the package would get there after his window shuts (his watcher is drawn coming
+   back): picked off or **incomplete**. **Blue with an X**: covered, an **interception**. The tag keeps its colour while he
+   points at a friend (the aim shows as a ring). Incomplete ends the play and resets the streak; the run goes on.
 4. **The pocket collapses:** while a protector holds his drone he gives ground toward him (`protection.give`, up to
    `give_max`): the longer he holds the ball, the less room.
 5. **Rushers commit late:** a drone keeps steering at him and locks on (red) only when close, then flies straight; a

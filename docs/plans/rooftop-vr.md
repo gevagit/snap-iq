@@ -38,7 +38,7 @@ slower drones, lock-on earlier), and every play there is checked as fair for som
 whether those numbers feel right on his feet, level by level.
 
 ## What carries over from the iPad, and what VR changes
-- Cues keep their colours and shapes: gold lantern + gold tag, red lock-on eye + thick ring + a dashed red line on the
+- Cues keep their colours and shapes: gold lantern + gold tag (a throw now is caught), orange + "!" (closing: too late), blue + "✕" (covered), red lock-on eye + thick ring + a dashed red line on the
   roof, cyan hunting, flickering red beams before they break, see-through blue protectors and wingman.
 - **His eyes are his head.** No auto head-turn: he looks for himself. A drone he can't see (more than 55 degrees off
   his gaze) builds a red glow at that edge of his view and buzzes in that ear, as on the iPad.

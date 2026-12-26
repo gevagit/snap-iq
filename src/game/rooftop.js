@@ -4,7 +4,7 @@
 // friend the moment his lantern lights. The rules and every number live in src/rooftop and
 // content/rooftop/rules.yaml; this file draws the city, plays the sound, takes input (touch, keyboard, mouse, game
 // controller) and keeps score. Drawn in 2D canvas, no bought art.
-import { STEP, Run, idealPolicy, idealRb, isLit, separation, tossKeys, friendNumber, report, unlocked, offSign, live, RB_ID } from '../rooftop';
+import { STEP, Run, idealPolicy, idealRb, lanternOf, separation, tossKeys, friendNumber, report, unlocked, offSign, live, RB_ID } from '../rooftop';
 import { createMusic } from './music.js';
 
 // Two layouts (owner, 2026-11-01), keys by where they sit on the keyboard (e.code), not what they type, so they work
@@ -30,6 +30,8 @@ const PAD_STEP = { 12: [0, 1], 13: [0, -1], 14: [-1, 0], 15: [1, 0] };
 const GOLD = '#FFD84D', GOLD_CORE = '#FFF4C2', HUNT = '#3FE0FF', LOCK = '#FF3B6B', WATCH = '#FF9A3C';
 // a covered friend (his watcher on him): blue lantern, blue tag with an X (owner, 2026-12-25: throwing at blue is picked off)
 const COVER = '#3F6BFF', COVER_TAG = 'rgba(28,52,150,0.9)';
+// closing (owner, 2026-12-26): lit, but a throw now would get there after his window shuts: orange, with a "!"
+const CLOSING = '#FF8A1E';
 const NEON = ['#FF4FB8', '#3FE0FF', '#A8FF3E', '#B26BFF', '#FF9A3C'];
 const FONT = '"Archivo", "Helvetica Neue", Arial, sans-serif';
 const FOV = (100 * Math.PI) / 180;
@@ -258,7 +260,7 @@ export function initRooftop(ctx) {
     const fresh = [...after.jackets.filter((u) => !before.jackets.includes(u)).map((u) => `${u.name} jacket`), ...after.trails.filter((u) => !before.trails.includes(u)).map((u) => `${u.name} trail`)];
     const f1 = (v) => (v == null ? '–' : `${v.toFixed(2)} s`);
     const cause = rep.endWhy === 'covered' ? 'Intercepted: his lantern was blue, his watcher on him. Throw only to gold.'
-      : rep.endWhy === 'late' ? 'Intercepted: his window shut before the package got there. Throw on time, as soon as it lights.'
+      : rep.endWhy === 'late' ? 'Intercepted: his lantern was orange, closing: his watcher got back before the package. Throw only to gold.'
       : rep.endWhy === 'strip' ? 'Strip-sack: the drone got you before the ball was out. Start the throw sooner, or move first.'
       : rep.endBy === 'edge' ? 'An edge got around you. When a drone breaks free on the outside, step UP: it can\'t turn up into the pocket.'
       : rep.endBy === 'free' ? 'A free drone got you. Nobody was blocking it: get the ball out fast, or keep your wingman in on it.'
@@ -436,7 +438,7 @@ export function initRooftop(ctx) {
     for (const b of tossEl.querySelectorAll('button')) {
       b.classList.toggle('dim', !holding && !pre);
       const f = holding && s.friends.find((x) => x.id === keys.get(b.dataset.n));
-      b.classList.toggle('lit', !!f && isLit(G, f, s.t));
+      b.classList.toggle('lit', !!f && lanternOf(G, f, s.t, s).state === 'open');
       // before the snap the buttons pick the threat his wingman stays in on
       const t = pre && [...run.round.threats].sort((a, c) => a.x - c.x)[Number(b.dataset.n) - 1];
       b.classList.toggle('pick', !!t && run.rb === t.id);
@@ -467,11 +469,13 @@ export function initRooftop(ctx) {
     let text = '', kind = '';
     if (guided && started && run.phase === 'live') {
       const loose = live(s);
-      const lit = holding && s.friends.find((f) => isLit(G, f, s.t));
+      const lit = holding && s.friends.find((f) => lanternOf(G, f, s.t, s).state === 'open');
+      const closingOnly = holding && !lit && s.friends.some((f) => lanternOf(G, f, s.t, s).state === 'closing');
       const L = LAYOUTS[layout];
       if (loose.some((d) => d.edge)) { text = fine ? `EDGE COMING AROUND! STEP UP (${layout === 'lefty' ? 'W' : '↑'})` : 'EDGE COMING AROUND! FLICK UP'; kind = 'lock'; }
       else if (loose.some((d) => d.committed)) { text = fine ? `RED! OFF ITS LINE (${L.moveShort})` : 'RED! FLICK OFF ITS LINE'; kind = 'lock'; }
       else if (lit) { const n = friendNumber(s.friends, lit.id); text = `GOLD! TOSS TO ${n}${fine ? ` (${L.letters[n - 1]})` : ''}`; kind = 'gold'; }
+      else if (closingOnly) { text = 'ORANGE IS CLOSING · TOO LATE FOR HIM'; kind = 'warn'; }
       else if (s.drones.some((d) => d.phase === 'held' && s.t >= d.freeT - R.protection.strain)) { text = 'A BEAM IS BREAKING · FEEL IT'; kind = 'warn'; }
       else if (holding) { text = 'EYES UP · GOLD IS OPEN, BLUE IS COVERED'; kind = 'warn'; }
     }
@@ -604,7 +608,9 @@ export function initRooftop(ctx) {
     g.drawImage(b.tex, A.x, A.y, B.x - A.x, Math.min(H * 2, Ab.y - A.y));
     line(A, B, b.trim, 2);
     // the friend: a figure on the edge, lantern up
-    const lit = isLit(G, f, s.t) && !s.result;
+    // gold only when a throw now is caught; orange when it would arrive after his window shuts; blue when covered
+    const lan = s.result ? { state: 'covered', closing: 0 } : lanternOf(G, f, s.t, s);
+    const lit = lan.state === 'open', closing = lan.state === 'closing', covered = lan.state === 'covered';
     const feet = project(f.x, top, z0 + 0.5); if (!feet) { g.globalAlpha = 1; return; }
     const k = feet.s * 1.35, wave = lit ? Math.sin(run.clock * 9) * 0.12 : 0;
     const hx = feet.x + f.drift * -k * (lit ? 0.32 : 0.3), hy = feet.y - k * (lit ? 2.0 + wave : 1.05);
@@ -626,19 +632,22 @@ export function initRooftop(ctx) {
       const pulse = 1 + Math.sin(run.clock * 8) * 0.08, r = Math.max(26, k * 2.2) * pulse;
       g.globalAlpha = 0.9 * fade; g.drawImage(layers.glow.gold, hx - r, hy - r, r * 2, r * 2);
       g.globalAlpha = fade; g.fillStyle = GOLD_CORE; g.beginPath(); g.arc(hx, hy, Math.max(3, k * 0.13), 0, Math.PI * 2); g.fill();
-    } else { g.globalAlpha = 0.75 * fade; g.drawImage(layers.glow.cover, hx - 10, hy - 10, 20, 20); }
+    } else if (closing) {
+      // flickering orange, and fading as it closes
+      const r = Math.max(18, k * 1.5) * (0.8 + 0.2 * Math.sin(run.clock * 24));
+      g.globalAlpha = (0.9 - 0.4 * lan.closing) * fade; g.drawImage(layers.glow.watch, hx - r, hy - r, r * 2, r * 2);
+    } else { const r = Math.max(12, k * 0.9); g.globalAlpha = 0.85 * fade; g.drawImage(layers.glow.cover, hx - r, hy - r, r * 2, r * 2); }
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = fade;
     // his tag: his shape (and his key on a computer), gold when his lantern is lit
-    const covered = !lit && separation(G, f, s.t) < R.friends.snatch;
-    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + (covered ? ' ✕' : '');
+    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + (covered ? ' ✕' : closing ? ' !' : '');
     const ty = feet.y - k * 2.5 - 16;
     g.font = `800 ${Math.round(Math.max(13, Math.min(20, k * 0.5)))}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const tw = g.measureText(label).width + 14;
-    g.fillStyle = lit ? GOLD : covered ? COVER_TAG : 'rgba(10,8,20,0.8)'; roundRect(feet.x - tw / 2, ty - 11, tw, 22, 6); g.fill();
-    g.strokeStyle = lit ? GOLD : covered ? COVER : 'rgba(255,255,255,0.35)'; g.lineWidth = 1.5; g.stroke();
-    g.fillStyle = lit ? '#1A1206' : '#FFFFFF'; g.fillText(label, feet.x, ty + 1);
-    // his watcher: tight on him, drifting off when the lantern lights
-    const sep = separation(G, f, s.t);
+    g.fillStyle = lit ? GOLD : closing ? CLOSING : COVER_TAG; roundRect(feet.x - tw / 2, ty - 11, tw, 22, 6); g.fill();
+    g.strokeStyle = lit ? GOLD : closing ? CLOSING : COVER; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = lit || closing ? '#1A1206' : '#FFFFFF'; g.fillText(label, feet.x, ty + 1);
+    // his watcher: tight on him, drifting off when the lantern lights, coming back as it closes
+    const tight = R.friends.watcher.tight, sep = separation(G, f, s.t) * (1 - 0.7 * lan.closing) + tight * 0.7 * lan.closing;
     const w = project(f.x + f.drift * sep, top + 1.7 + Math.sin(run.clock * 3 + f.x) * 0.12, z0 + 0.2);
     if (w) mini(w, WATCH, 0.8);
     g.globalAlpha = 1;
@@ -709,20 +718,20 @@ export function initRooftop(ctx) {
     const u = Math.min(1, s.t / 1.2), rb = s.round.rb;
     const x = rb.x + (f.x - rb.x) * u, z = rb.z + (f.z - rb.z) * u;
     const feet = project(x, 0, z); if (!feet) return;
-    const k = feet.s, lit = isLit(G, f, s.t) && !s.result;
+    const k = feet.s, lit = !s.result && lanternOf(G, f, s.t, s).state === 'open';
     g.save(); g.globalAlpha = 0.5 * fade; g.fillStyle = '#5B8DEF';
     g.beginPath(); g.ellipse(feet.x, feet.y - k * 0.7, k * 0.26, k * 0.55, 0, 0, Math.PI * 2); g.fill();
     g.beginPath(); g.arc(feet.x, feet.y - k * 1.35, k * 0.18, 0, Math.PI * 2); g.fill();
     g.restore();
     const hx = feet.x, hy = feet.y - k * 1.8;
     if (lit) { g.globalCompositeOperation = 'lighter'; const r0 = Math.max(24, k * 1.4); g.drawImage(layers.glow.gold, hx - r0, hy - r0, r0 * 2, r0 * 2); g.globalCompositeOperation = 'source-over'; }
-    const covered = !lit && separation(G, f, s.t) < R.friends.snatch;
-    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + ' Wingman' + (covered ? ' ✕' : '');
+    const lan = s.result ? { state: 'covered' } : lanternOf(G, f, s.t, s), closing = lan.state === 'closing', covered = lan.state === 'covered';
+    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + ' Wingman' + (covered ? ' ✕' : closing ? ' !' : '');
     g.font = `800 15px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const tw = g.measureText(label).width + 14, ty = hy - 16;
-    g.fillStyle = lit ? GOLD : covered ? COVER_TAG : 'rgba(10,8,24,0.8)'; roundRect(hx - tw / 2, ty - 11, tw, 22, 6); g.fill();
-    g.strokeStyle = lit ? GOLD : covered ? COVER : 'rgba(156,193,255,0.6)'; g.lineWidth = 1.5; g.stroke();
-    g.fillStyle = lit ? '#1A1206' : '#FFFFFF'; g.fillText(label, hx, ty + 1);
+    g.fillStyle = lit ? GOLD : closing ? CLOSING : covered ? COVER_TAG : 'rgba(10,8,24,0.8)'; roundRect(hx - tw / 2, ty - 11, tw, 22, 6); g.fill();
+    g.strokeStyle = lit ? GOLD : closing ? CLOSING : covered ? COVER : 'rgba(156,193,255,0.6)'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = lit || closing ? '#1A1206' : '#FFFFFF'; g.fillText(label, hx, ty + 1);
   }
 
   /** A hunter drone: four rotors, a body, an eye that turns from cyan (hunting) to red (locked on), a light trail.

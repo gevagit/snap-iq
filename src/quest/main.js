@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import raw from 'virtual:content';
 import { parsePlayContent } from '../play/content';
-import { STEP, Run, makeGame, idealPolicy, idealRb, isLit, friendNumber, report, unlocked, live } from '../rooftop';
+import { STEP, Run, makeGame, idealPolicy, idealRb, lanternOf, friendNumber, report, unlocked, live } from '../rooftop';
 import { sound } from '../game/rooftop.js';
 import { aimPick, earOf } from './controls';
 import { createWorld, roundRect } from './world.js';
@@ -170,7 +170,7 @@ function finish() {
   rep.best = st.best || 0;
   rep.fresh = [...after.jackets.filter((u) => !before.jackets.includes(u)).map((u) => `${u.name} jacket`), ...after.trails.filter((u) => !before.trails.includes(u)).map((u) => `${u.name} trail`)];
   rep.tip = rep.endWhy === 'covered' ? 'Intercepted: his lantern was blue, his watcher on him. Throw only to gold.'
-    : rep.endWhy === 'late' ? 'Intercepted: his window shut before the package got there. Throw on time, as soon as it lights.'
+    : rep.endWhy === 'late' ? 'Intercepted: his lantern was orange, closing: his watcher got back before the package. Throw only to gold.'
     : rep.endWhy === 'strip' ? 'Strip-sack: the drone got you before the ball was out. Start the throw sooner, or move first.'
     : rep.endBy === 'edge' ? 'An edge got around you. When one breaks free on the outside, step UP: it can\'t turn up into the pocket.'
     : rep.endBy === 'free' ? 'A free drone got you. Nobody blocked it: get the ball out fast, or keep your wingman in on it.'
@@ -364,10 +364,12 @@ function panels() {
     } else if (run.phase !== 'pre' && ago(run.clock, fx.deadT, 1.2) >= 0) {
       big = 'NOBODY OPEN'; small = 'every lantern went out: toss sooner'; kind = 'warn';
     } else if (guided && run.phase === 'live') {
-      const loose = live(s), lit = holding && s.friends.find((f) => isLit(G, f, s.t));
+      const loose = live(s), lit = holding && s.friends.find((f) => lanternOf(G, f, s.t, s).state === 'open');
+      const closingOnly = holding && !lit && s.friends.some((f) => lanternOf(G, f, s.t, s).state === 'closing');
       if (loose.some((dd) => dd.edge)) { big = 'EDGE COMING AROUND! STEP UP'; kind = 'lock'; }
       else if (loose.some((dd) => dd.committed)) { big = 'RED! STEP OFF ITS LINE'; kind = 'lock'; }
       else if (lit) { big = `GOLD! POINT AT ${friendNumber(s.friends, lit.id)}, PULL THE TRIGGER`; kind = 'gold'; }
+      else if (closingOnly) { big = 'ORANGE IS CLOSING · TOO LATE FOR HIM'; kind = 'warn'; }
       else if (s.drones.some((dd) => dd.phase === 'held' && s.t >= dd.freeT - R.protection.strain)) { big = 'A BEAM IS BREAKING · FEEL IT'; kind = 'warn'; }
       else if (holding) { big = 'EYES UP · GOLD IS OPEN, BLUE IS COVERED'; kind = 'warn'; }
     }
@@ -397,7 +399,7 @@ function panels() {
       x.textAlign = 'center'; x.textBaseline = 'middle';
       x.fillStyle = '#FF4FB8'; x.font = `900 ${h * 0.11}px ${FONT}`; x.fillText('ROOFTOP RUN', w / 2, h * 0.11);
       x.fillStyle = 'rgba(255,255,255,0.8)'; x.font = `700 ${h * 0.045}px ${FONT}`; x.fillText(best ? `Best ${best.toLocaleString()}` : 'First run', w / 2, h * 0.21);
-      const rows = [['Your feet', 'step and slide: you move with your body'], ['Point + trigger', 'throw: it takes a moment to leave your hand'], ['Gold lantern', 'open. Blue: covered, throwing there is picked off'], ['Before the snap', 'point at a back drone: wingman stays in'], ['Red drone', 'step off its line'], ['Edge coming around', 'step UP']];
+      const rows = [['Your feet', 'step and slide: you move with your body'], ['Point + trigger', 'throw: it takes a moment to leave your hand'], ['Gold lantern', 'throw. Orange: closing, too late. Blue: covered'], ['Before the snap', 'point at a back drone: wingman stays in'], ['Red drone', 'step off its line'], ['Edge coming around', 'step UP']];
       rows.forEach(([a, b], i) => {
         const y = h * (0.31 + i * 0.068);
         x.textAlign = 'right'; x.fillStyle = '#FFD84D'; fit(x, a, w * 0.36, h * 0.052, 800); x.fillText(a, w * 0.42, y);

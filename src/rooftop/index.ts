@@ -171,6 +171,22 @@ export function separation(g: Game, f: Friend, t: number): number {
 export const litAt = (g: Game) => g.r.friends.watcher.tight + g.r.friends.lit * (g.r.friends.watcher.open - g.r.friends.watcher.tight);
 export const isLit = (g: Game, f: Friend, t: number) => separation(g, f, t) >= litAt(g) - 1e-9;
 
+/** What a lantern says (owner, 2026-12-26: a gold lantern must never be picked off). */
+export type LanternState = 'open' | 'closing' | 'covered';
+/**
+ * His lantern right now, for a throw from `from` (where he stands): 'open' (gold) a throw now is caught; 'closing'
+ * (orange) lit, but a throw now would get there after his window shuts, so it is picked off or falls incomplete;
+ * 'covered' (blue) his watcher is on him, or not yet off him. `closing` says how far into closing it is (0 to 1), for
+ * drawing his watcher coming back.
+ */
+export function lanternOf(g: Game, f: Friend, t: number, from: { x: number; z: number }): { state: LanternState; closing: number } {
+  const rel = t + g.r.toss.release, flight = Math.hypot(f.x - from.x, f.z - from.z) / g.r.toss.speed;
+  if (!isLit(g, f, rel)) return { state: 'covered', closing: 0 };
+  if (isLit(g, f, rel + flight)) return { state: 'open', closing: 0 };
+  const w = f.windows.find(([a, b]) => rel >= a && rel <= b);
+  return { state: 'closing', closing: w ? clamp((rel - (w[1] - flight)) / Math.max(0.2, flight), 0, 1) : 1 };
+}
+
 // ------------------------------------------------------------------ the play
 /** How wide his view is (degrees, across). */
 export const VIEW = 100;
@@ -656,10 +672,10 @@ export function idealPolicy(g: Game, how: { react?: number; moves?: 'all' | 'lat
     if (plan.length && plan[0]!.at <= s.t + 1e-9) tap = plan.shift()!.tap;
     let action: Action | undefined;
     if (s.holding) {
-      // from set feet (no step before the ball is out), to a lantern gold now and still gold when the ball gets there
+      // from set feet (no step before the ball is out), to a gold lantern (gold now and when the ball gets there)
       const rel = s.t + r.toss.release;
       const settled = Math.hypot(s.vx, s.vz) <= r.toss.feet * 0.5 && !plan.some((p) => p.at <= rel + 1e-9) && !tap;
-      const f = settled ? s.friends.find((ff) => isLit(g, ff, rel) && isLit(g, ff, rel + Math.hypot(ff.x - s.x, ff.z - s.z) / r.toss.speed)) : undefined;
+      const f = settled ? s.friends.find((ff) => lanternOf(g, ff, s.t, s).state === 'open') : undefined;
       if (f) action = { kind: 'toss', target: f.id };
     }
     return { ...(tap ? { tap } : {}), ...(action ? { action } : {}) };
