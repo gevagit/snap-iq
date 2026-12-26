@@ -203,13 +203,18 @@ describe('Rooftop Run: the protection', () => {
     expect(blitzTell / blitz).toBeGreaterThan(dropTell / drop + 0.3);
   });
 
-  it('lanterns: each stays lit 1 to 3 s, and they light sooner the more drones rush', () => {
+  it('lanterns: each stays gold 1 to 3 s (a throw from his spot is caught all that time), and they light sooner the more drones rush', () => {
     const few: number[] = [], many: number[] = [];
+    const [sx, sz] = g.r.courier.start, spot = { x: sx, z: sz };
     for (let i = 0; i < 1500; i++) {
       const r = draftRound(g, 3 + (i % 10), 7000 + i), rushing = [...r.rushers, ...r.threats].filter((d) => d.blitz).length;
-      for (const f of r.friends) for (const [a, b] of f.windows) {
-        expect(b - a).toBeGreaterThanOrEqual(1 - 1e-9);
-        expect(b - a).toBeLessThanOrEqual(3 + 1e-9);
+      for (const f of [...r.friends, r.rbRoute]) for (const [a, b] of f.windows) {
+        if (i % 10 === 0) {
+          let gold = 0;
+          for (let t = a; t < b; t += 0.01) if (lanternOf(g, f, t, spot).state === 'open') gold += 0.01;
+          expect(gold).toBeGreaterThanOrEqual(1 - 0.03);
+          expect(gold).toBeLessThanOrEqual(3 + 0.03);
+        }
         if (f.route === 'quick') { if (rushing >= 6) many.push(a); if (rushing <= 4) few.push(a); }
       }
     }

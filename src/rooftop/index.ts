@@ -260,13 +260,17 @@ export function draftRound(g: Game, level: number, seed: number): Round {
   // lanterns: each route opens on its timing, sooner (and more of them) the more drones rush; 1 to 3 s each
   const rushing = rushers.filter((d) => d.blitz).length + threats.filter((t) => t.blitz).length;
   const sooner = F.sooner * (rushing - 4), chance = clamp(atLevel(F.chance, u) + 0.1 * (rushing - 4), 0.2, 1);
-  const open = (f: Friend) => { const t0 = Math.max(0.4, between(rand, F.open[f.route as 'quick' | 'mid' | 'deep']) - sooner); f.windows.push([t0, t0 + between(rand, F.length)]); };
+  // a lantern stays GOLD 1 to 3 s (owner, 2026-12-26): his window also covers the ball's flight to him and the watcher
+  // easing off and back, so a throw at any moment of the gold is caught (lanternOf)
+  const extra = (f: { x: number; z: number }) => Math.hypot(f.x - sx, f.z - sz) / r.toss.speed + 2 * F.lit * F.watcher.change;
+  const open = (f: Friend) => { const t0 = Math.max(0.4, between(rand, F.open[f.route as 'quick' | 'mid' | 'deep']) - sooner); f.windows.push([t0, t0 + between(rand, F.length) + extra(f)]); };
   for (const f of friends) if (rand() < chance) open(f);
   // somebody always comes open: the quickest route
   if (!friends.some((f) => f.windows.length)) open([...friends].sort((a, b) => a.z - b.z)[0]!);
   // the wingman breaking out comes open late (3 s or more) and only now and then: a last resort, not the first look
   const rbT = between(rand, F.rb.open), rbLen = between(rand, F.rb.length), rbOpen = rand() < F.rb.chance;
-  const rbRoute: Friend = { id: RB_ID, x: sx + off * F.rb.out, z: sz + F.rb.depth, rise: 0, route: 'rb', side: 'off', drift: off === 1 ? 1 : -1, windows: rbOpen ? [[rbT, rbT + rbLen]] : [] };
+  const rbAt = { x: sx + off * F.rb.out, z: sz + F.rb.depth };
+  const rbRoute: Friend = { id: RB_ID, ...rbAt, rise: 0, route: 'rb', side: 'off', drift: off === 1 ? 1 : -1, windows: rbOpen ? [[rbT, rbT + rbLen + extra(rbAt)]] : [] };
   return { seed, level, box: box.id, protectors, rb, rushers, threats, bust, friends, rbRoute, jitter };
 }
 
