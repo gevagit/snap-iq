@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { loadRawContent } from '../src/content/load';
 import { parsePlayContent } from '../src/play/content';
 import {
-  Run, RoundSim, STEP, checkRules, draftRound, friendNumber, friendsOf, idealPolicy, idealRb, isLit, makeGame, makeRound,
+  Run, RoundSim, STEP, checkRules, draftRound, friendNumber, friendsOf, idealPolicy, idealRb, isLit, lanternOf, makeGame, makeRound,
   report, runRound, separation, sweepRooftop, tossKeys, unlocked, RB_ID,
-  type Action, type Input, type Round,
+  type Action, type Friend, type Input, type Round, type SimEvent,
 } from '../src/rooftop';
 
 const raw = loadRawContent();
@@ -72,6 +72,51 @@ describe('Rooftop Run: the protection', () => {
     expect(run.log.length).toBeGreaterThan(8);
     expect(run.log.every((l) => l.result.kind === 'catch')).toBe(true);
     expect(run.level).toBeGreaterThan(1);
+  });
+
+  it('on the Quest his body moves him: he is where the headset says, kept on his roof', () => {
+    const s = new RoundSim(g, makeRound(g, 1, 77), null);
+    s.step({ at: { x: 0.7, z: 0.2 } });
+    expect(s.x).toBeCloseTo(0.7);
+    expect(s.z).toBeCloseTo(0.2);
+    expect(s.vx).toBeGreaterThan(0); // he moved right: the drones lead him that way
+    s.step({ at: { x: 50, z: -50 } });
+    expect(s.x).toBeCloseTo(g.r.roof.half_width - 0.4);
+    expect(s.z).toBeCloseTo(g.r.roof.back + 0.4);
+  });
+
+  it('a body that moves like the right play gets through plays where standing still gets him hit', () => {
+    const tossOnly = (q: RoundSim): Input & { action?: Action } => {
+      const f = q.holding ? q.friends.find((ff) => isLit(g, ff, q.t + g.r.toss.release)) : undefined;
+      return f ? { action: { kind: 'toss', target: f.id } } : {};
+    };
+    let checked = 0;
+    for (let i = 0; i < 80 && checked < 5; i++) {
+      const round = makeRound(g, 2, 3100 + i), rb = idealRb(round);
+      // standing still (and tossing on time) must get him hit, so this play needs his feet
+      if (runRound(g, round, tossOnly, rb).result?.kind !== 'hit') continue;
+      // the right play with taps: where he is after every step, and when he tosses
+      const s = new RoundSim(g, round, rb), p = idealPolicy(g, { react: g.r.drones.react });
+      const path: { x: number; z: number }[] = [], tosses = new Map<number, Action>();
+      while (!s.result && s.t < 20) {
+        const u = p(s);
+        if (u.action && s.holding) tosses.set(path.length, u.action);
+        if (u.action) s.act(u.action);
+        s.step(u);
+        path.push({ x: s.x, z: s.z });
+      }
+      if (s.result?.kind !== 'catch') continue;
+      // the same path walked by his body, with the same tosses: through too
+      const b = new RoundSim(g, round, rb);
+      for (let k = 0; k < path.length && !b.result; k++) {
+        const a = tosses.get(k);
+        if (a) b.act(a);
+        b.step({ at: path[k]! });
+      }
+      expect(b.result?.kind).toBe('catch');
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(3);
   });
 
   it('a stronger protector holds his drone longer, never more than 4 s', () => {
@@ -158,13 +203,18 @@ describe('Rooftop Run: the protection', () => {
     expect(blitzTell / blitz).toBeGreaterThan(dropTell / drop + 0.3);
   });
 
-  it('lanterns: each stays lit 1 to 3 s, and they light sooner the more drones rush', () => {
+  it('lanterns: each stays gold 1 to 3 s (a throw from his spot is caught all that time), and they light sooner the more drones rush', () => {
     const few: number[] = [], many: number[] = [];
+    const [sx, sz] = g.r.courier.start, spot = { x: sx, z: sz };
     for (let i = 0; i < 1500; i++) {
       const r = draftRound(g, 3 + (i % 10), 7000 + i), rushing = [...r.rushers, ...r.threats].filter((d) => d.blitz).length;
-      for (const f of r.friends) for (const [a, b] of f.windows) {
-        expect(b - a).toBeGreaterThanOrEqual(1 - 1e-9);
-        expect(b - a).toBeLessThanOrEqual(3 + 1e-9);
+      for (const f of [...r.friends, r.rbRoute]) for (const [a, b] of f.windows) {
+        if (i % 10 === 0) {
+          let gold = 0;
+          for (let t = a; t < b; t += 0.01) if (lanternOf(g, f, t, spot).state === 'open') gold += 0.01;
+          expect(gold).toBeGreaterThanOrEqual(1 - 0.03);
+          expect(gold).toBeLessThanOrEqual(3 + 0.03);
+        }
         if (f.route === 'quick') { if (rushing >= 6) many.push(a); if (rushing <= 4) few.push(a); }
       }
     }
@@ -273,5 +323,166 @@ describe('Rooftop Run: the protection', () => {
   it('looks unlock with his best score, one of each from the start', () => {
     expect(unlocked(g, 0).jackets.length).toBe(1);
     expect(unlocked(g, 1e9).trails.length).toBe(g.r.unlocks.trails.length);
+  });
+});
+
+describe('Rooftop Run: a real rep (owner, 2026-12-25)', () => {
+  /** A copy of a play where every drone hangs back: only the throw matters. */
+  const quiet = (r: Round) => { const s = new RoundSim(g, r, null); for (const d of s.drones) d.freeT = Infinity; return s; };
+  const until = (s: RoundSim, t: number, u: () => Input = still) => { while (!s.result && s.t < t - 1e-9) s.step(u()); return s; };
+  const flight = (s: RoundSim, f: Friend) => Math.hypot(f.x - s.x, f.z - s.z) / g.r.toss.speed;
+  const inside = () => {
+    const r = find(6, (x) => new RoundSim(g, x, null).drones.some((d) => !d.edge && d.blocker && d.freeT !== Infinity), false);
+    return alone(r, (x) => x.drones.find((d) => !d.edge && d.blocker && d.freeT !== Infinity)!.id);
+  };
+  /** A play with a friend whose first window is long enough to throw into, opening after the first second. */
+  const long = () => {
+    const r = find(2, (x) => x.friends.some((f) => f.windows[0] && f.windows[0][0] > 1 && f.windows[0][1] - f.windows[0][0] > 2), false);
+    return { r, f: r.friends.find((f) => f.windows[0] && f.windows[0][0] > 1 && f.windows[0][1] - f.windows[0][0] > 2)! };
+  };
+
+  it('the ball is out the moment he throws: a hit while he holds it ends the run, a hit after the throw never does', () => {
+    expect(g.r.toss.release).toBe(0); // owner, 2026-12-25, after playing
+    const { s, id } = inside();
+    const held = through(s, id, null);
+    expect(held.result).toMatchObject({ kind: 'hit', by: id, strip: false });
+    const hitAt = held.result!.t;
+    const thrown = until(s.clone(), hitAt - 0.05); // he throws a moment before it gets him
+    thrown.act({ kind: 'toss', target: thrown.friends[0]!.id });
+    until(thrown, 10);
+    expect(thrown.result?.kind).not.toBe('hit');
+    expect(thrown.lateHits).toBe(1);
+    // a windup, if the owner ever sets one, makes a hit inside it a strip-sack
+    const wound = { ...g, r: { ...g.r, toss: { ...g.r.toss, release: 0.35 } } };
+    const w = new RoundSim(wound, s.round, null);
+    for (const d of w.drones) if (d.id !== id) d.freeT = Infinity;
+    until(w, hitAt - 0.15);
+    w.act({ kind: 'toss', target: w.friends[0]!.id });
+    until(w, 10);
+    expect(w.result).toMatchObject({ kind: 'hit', by: id, strip: true });
+  });
+
+  it('once the ball is out a hit is a late hit: the throw stands, and just after the release it is GOT IT OUT', () => {
+    const { s, id } = inside();
+    const hitAt = through(s, id, null).result!.t;
+    const late = until(s.clone(), hitAt - g.r.toss.release - 0.15);
+    late.act({ kind: 'toss', target: late.friends[0]!.id });
+    const seen: SimEvent[] = [];
+    while (!late.result && late.t < 10) { late.step(still()); seen.push(...late.events); }
+    expect(late.result?.kind).not.toBe('hit');
+    expect(late.lateHits).toBe(1);
+    const e = seen.find((x) => x.kind === 'late') as { margin: number } | undefined;
+    expect(e!.margin).toBeGreaterThan(0);
+    expect(e!.margin).toBeLessThanOrEqual(g.r.scoring.got_it_out.window);
+  });
+
+  it('a catch needs his lantern gold when the ball leaves his hand and when it gets there; blue is an interception', () => {
+    const { r, f } = long(), [a, b] = f.windows[0]!;
+    // blue (the watcher still on him): picked off, the run ends
+    const blue = quiet(r);
+    blue.act({ kind: 'toss', target: f.id });
+    until(blue, 20);
+    expect(blue.result).toMatchObject({ kind: 'snatch', why: 'covered' });
+    // gold when it leaves, still gold when it gets there: caught
+    const good = until(quiet(r), a + 0.3 - g.r.toss.release);
+    good.act({ kind: 'toss', target: f.id });
+    until(good, 20);
+    expect(good.result?.kind).toBe('catch');
+    // gold when it leaves, but his window shuts before it gets there: picked off or incomplete, never caught
+    const late = quiet(r);
+    until(late, b - 0.25 - g.r.toss.release);
+    expect(late.t + g.r.toss.release + flight(late, f)).toBeGreaterThan(b);
+    late.act({ kind: 'toss', target: f.id });
+    until(late, 20);
+    expect(['snatch', 'drop']).toContain(late.result?.kind);
+    expect(late.result).toMatchObject({ why: 'late' });
+  });
+
+  it('the lantern tells the truth: gold is always caught, orange (closing) never is, blue is picked off or falls', () => {
+    const seen = { open: 0, closing: 0, covered: 0 };
+    for (let i = 0; i < 3; i++) {
+      const r = makeRound(g, 2 + i * 4, 4400 + i);
+      for (let t = 0; t < 6; t += 0.1) {
+        for (const f of r.friends) {
+          const s = until(quiet(r), t);
+          if (s.result) break;
+          const { state } = lanternOf(g, f, s.t, s);
+          s.act({ kind: 'toss', target: f.id });
+          const res = until(s, 20).result;
+          seen[state]++;
+          if (state === 'open') expect(res?.kind).toBe('catch');
+          if (state === 'closing') { expect(['snatch', 'drop']).toContain(res?.kind); expect(res).toMatchObject({ why: 'late' }); }
+          if (state === 'covered') expect(['snatch', 'drop']).toContain(res?.kind);
+        }
+      }
+    }
+    expect(seen.open).toBeGreaterThan(0);
+    expect(seen.closing).toBeGreaterThan(0);
+    expect(seen.covered).toBeGreaterThan(0);
+  });
+
+  it('a throw on the run sails: still moving fast when it leaves his hand, a gold lantern falls incomplete', () => {
+    const { r, f } = long(), [a] = f.windows[0]!;
+    const run = quiet(r), press = a + 0.3 - g.r.toss.release;
+    const shuffle = () => ({ at: { x: run.x + 2 * STEP, z: run.z } }); // 2 m/s across: well past set feet
+    until(run, press - 0.2); // standing, then off he goes just before he throws (the roof never stops him)
+    until(run, press, shuffle);
+    run.act({ kind: 'toss', target: f.id });
+    until(run, 20, shuffle);
+    expect(run.result).toMatchObject({ kind: 'drop', why: 'feet' });
+  });
+
+  it('the pocket collapses: a protector gives ground toward him while he holds his drone, never past give_max', () => {
+    const r = find(3, (x) => new RoundSim(g, x, null).drones.some((d) => d.blocker && d.blocker !== 'RB' && d.freeT > 3.5), false);
+    const { s, id } = alone(r, (x) => x.drones.find((d) => d.blocker && d.blocker !== 'RB' && d.freeT > 3.5)!.id);
+    const d = s.drones.find((x) => x.id === id)!, p = r.protectors.find((q) => q.id === d.blocker)!;
+    until(s, 1.5);
+    const early = p.z - s.blockerAt(p.id).z;
+    until(s, 3.4);
+    const later = p.z - s.blockerAt(p.id).z;
+    expect(early).toBeGreaterThan(0);
+    expect(later).toBeGreaterThan(early);
+    expect(later).toBeLessThanOrEqual(g.r.protection.give_max + 1e-9);
+    // his drone stays on him, in front of him
+    expect(d.z).toBeCloseTo(s.blockerAt(p.id).z + 0.7, 1);
+  });
+
+  it('an edge keeps contain: slide toward its side and it squeezes straight at him', () => {
+    const r = find(12, (x) => new RoundSim(g, x, null).drones.some((d) => d.edge && d.blocker && d.freeT !== Infinity), false);
+    const { s, id } = alone(r, (x) => x.drones.find((d) => d.edge && d.blocker && d.freeT !== Infinity)!.id);
+    const d0 = s.drones.find((x) => x.id === id)!;
+    const sq = until(s.clone(), d0.freeT + 0.02);
+    sq.step({ tap: { x: d0.side, z: 0 } }); // a step toward its side, past contain
+    until(sq, sq.t + 0.25);
+    expect(sq.drones.find((x) => x.id === id)!.leg).toBe(2);
+    until(sq, 10);
+    expect(sq.result?.kind).toBe('hit');
+  });
+
+  it('after the play the drones fly on, so what he sees matches what happened', () => {
+    const run = new Run(g, 7, 2), i = ideal();
+    let checked = false;
+    while (!checked && run.phase !== 'over' && run.clock < 120) {
+      if (run.phase === 'pre') { run.callRb(idealRb(run.round)); run.snap(); }
+      const u: Input & { action?: Action } = run.phase === 'live' ? i(run) : still();
+      if (u.action) run.act(u.action);
+      run.step(u);
+      const d = run.phase === 'result' ? run.sim.drones.find((x) => x.phase === 'free' && !x.gone) : undefined;
+      if (d) { const at = [d.x, d.z]; run.step(still()); expect([d.x, d.z]).not.toEqual(at); checked = true; }
+    }
+    expect(checked).toBe(true);
+  });
+
+  it('the Quest plays on its own timings, and every play there is fair for a person on foot', () => {
+    const b = makeGame(raw.rooftop, g.hand, 'body');
+    expect(b.r.courier.dash).toBe(b.r.vr.courier.dash);
+    expect(b.r.drones.inside.commit).toEqual(b.r.vr.drones.inside.commit);
+    expect(b.r.drones.edge.speed).toEqual(b.r.vr.drones.edge.speed);
+    expect(b.r.drones.edge.wide).toBe(g.r.drones.edge.wide); // the rest as on the iPad
+    expect(b.r.courier.dash).toBeLessThan(g.r.courier.dash);
+    expect(checkRules(b.r)).toEqual([]);
+    const sweep = sweepRooftop(b, 2);
+    expect(sweep.failures).toEqual([]);
+    expect(sweep.rounds).toBe(2 * b.r.ramp.levels);
   });
 });

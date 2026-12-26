@@ -44,7 +44,8 @@ whose lantern lights; a catch sends him leaping to the next roof. **A hit or a s
 - Each friend runs a route by how far out he is: **quick** (lights at about 1.8-2.4 s), **intermediate** (2.4-3.2 s),
   **deep** (3.2-4.2 s). Each rusher beyond four lights them a quarter second sooner and makes more of them come open
   (fewer left in coverage); fewer rushers, later and fewer.
-- A lantern stays lit **1 to 3 s** (owner). **Every lit lantern that goes out while he still holds the package costs
+- A lantern stays lit **1 to 3 s** (owner); from 2026-12-26 that is its **gold**: his window also covers the ball's
+  flight to him and the watcher easing off and back, so a throw at any moment of the gold is caught. **Every lit lantern that goes out while he still holds the package costs
   points**; once the ball is out, the rest do not count (owner).
 
 ### Checked on every play (npm run validate, tests)
@@ -66,6 +67,38 @@ whose lantern lights; a catch sends him leaping to the next roof. **A hit or a s
 - **Rooftop jumps:** after each catch he runs and leaps the gap to the next roof.
 - **Ghost and unlocks:** a bar shows him ahead of or behind his best run at the same moment; his best score unlocks
   jacket and trail colours (all drawn in code), picked in the locker on the home screen.
+
+## A real rep (owner, 2026-12-25)
+Eight changes so each play feels like a rep, with the same drones, lanterns, protectors and friends:
+1. **Once the ball is out, a hit can't end the run** (owner, 2026-12-25, after playing; it first had a 0.35 s windup,
+   which felt like being hit after throwing): the package leaves his hand the moment he throws (`toss.release` 0). A
+   drone that gets to him after that is a **late hit**: counted (LATE HIT, a thud, a buzz on the Quest), the throw
+   stands, and within `scoring.got_it_out.window` of the release **GOT IT OUT** scores. A run ends only on a hit while he
+   holds the package, or an interception. A windup set in `toss.release` would make a hit inside it a strip-sack.
+2. **Gold when it leaves and when it gets there:** a catch needs his lantern gold at release and still gold at arrival.
+3. **The lantern tells the truth** (owner, 2026-12-26: interceptions looked exactly like gold throws): `lanternOf` says
+   what a throw right now, from where he stands, would do, and both renderers draw only that. **Gold**: caught.
+   **Orange with "!"**: lit but closing, the package would get there after his window shuts (his watcher is drawn coming
+   back): picked off or **incomplete**. **Blue with an X**: covered, an **interception**. The tag keeps its colour while he
+   points at a friend (the aim shows as a ring). Incomplete ends the play and resets the streak; the run goes on.
+   Every lantern stays gold 1 to 3 s (owner, 2026-12-26): each window is lengthened by the flight to that friend.
+4. **The pocket collapses:** while a protector holds his drone he gives ground toward him (`protection.give`, up to
+   `give_max`): the longer he holds the ball, the less room.
+5. **Rushers commit late:** a drone keeps steering at him and locks on (red) only when close, then flies straight; a
+   sharp late step or step-up makes it miss (**MADE HIM MISS**, the last-moment bonus); moving early lets it re-aim.
+6. **Edges keep contain:** slide toward an edge's side past `drones.edge.contain` and it squeezes straight at him.
+   Stepping up still beats it.
+7. **Set your feet:** moving faster than `toss.feet` when the package leaves his hand, the throw sails (incomplete).
+8. **Feet on the Quest:** `vr` timings there, every play checked fair at a person's speed (docs/plans/rooftop-vr.md).
+After a play the drones fly on (no hits, no scoring), so what he sees matches what happened.
+The right play (`idealPolicy`, the fairness check) now throws from set feet to a lantern gold at release and arrival.
+
+## Music
+Owner, 2026-12-25: upbeat music the whole time he is in Rooftop Run, from the ready screen through every play and run
+report until he goes back home (`src/game/music.js`, made in code, the same track on the Quest). The groove always
+plays; the streak adds layers (an arpeggio from the first catch, the hook from three in a row, sixteenth hats from
+five). A hit muffles it for a moment instead of stopping it; it is quiet while the app is in the background, sits
+under the game's cues and follows the mute button.
 
 ## Scoring
 Catch: 100 + 40 per second left on the hot clock, times the streak (1 + 0.25 per catch in a row, up to ×4).

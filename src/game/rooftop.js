@@ -4,7 +4,8 @@
 // friend the moment his lantern lights. The rules and every number live in src/rooftop and
 // content/rooftop/rules.yaml; this file draws the city, plays the sound, takes input (touch, keyboard, mouse, game
 // controller) and keeps score. Drawn in 2D canvas, no bought art.
-import { STEP, Run, idealPolicy, idealRb, isLit, separation, tossKeys, friendNumber, report, unlocked, offSign, live, RB_ID } from '../rooftop';
+import { STEP, Run, idealPolicy, idealRb, lanternOf, separation, tossKeys, friendNumber, report, unlocked, offSign, live, RB_ID } from '../rooftop';
+import { createMusic } from './music.js';
 
 // Two layouts (owner, 2026-11-01), keys by where they sit on the keyboard (e.code), not what they type, so they work
 // with any layout (Hebrew too). Righty: move with the right hand (arrows; the joystick on the right of the iPad), toss
@@ -27,6 +28,10 @@ const PAD_TOSS = { 2: '1', 3: '2', 0: '3', 1: '4', 5: '5' };
 // the d-pad steps: up, down, left, right
 const PAD_STEP = { 12: [0, 1], 13: [0, -1], 14: [-1, 0], 15: [1, 0] };
 const GOLD = '#FFD84D', GOLD_CORE = '#FFF4C2', HUNT = '#3FE0FF', LOCK = '#FF3B6B', WATCH = '#FF9A3C';
+// a covered friend (his watcher on him): blue lantern, blue tag with an X (owner, 2026-12-25: throwing at blue is picked off)
+const COVER = '#3F6BFF', COVER_TAG = 'rgba(28,52,150,0.9)';
+// closing (owner, 2026-12-26): lit, but a throw now would get there after his window shuts: orange, with a "!"
+const CLOSING = '#FF8A1E';
 const NEON = ['#FF4FB8', '#3FE0FF', '#A8FF3E', '#B26BFF', '#FF9A3C'];
 const FONT = '"Archivo", "Helvetica Neue", Arial, sans-serif';
 const FOV = (100 * Math.PI) / 180;
@@ -45,10 +50,11 @@ export function initRooftop(ctx) {
   let run = null, raf = 0, last = 0, acc = 0, policy = null, policySim = null, on = false, started = false;
   let W = 0, H = 0, DPR = 1, F = 1, layers = null;
   let gpPrev = [];
-  const fx = { snapT: -9, edgeT: -9, missT: -9, tapT: -9, tapX: 0, tapZ: 0, shakeT: -9, nearT: -9, nearSide: 0, catchT: -9, catchAt: null, popT: -9, commitT: -9, overT: -9, deadT: -9, level: 0, levelT: -9 };
+  const fx = { lateT: -9, dropT: -9, dropWhy: null, snapT: -9, edgeT: -9, missT: -9, tapT: -9, tapX: 0, tapZ: 0, shakeT: -9, nearT: -9, nearSide: 0, catchT: -9, catchAt: null, popT: -9, commitT: -9, overT: -9, deadT: -9, level: 0, levelT: -9 };
   let ghost = null, look = { jacket: null, trail: null }, guided = true, layout = 'righty';
   const trails = new Map();
   const audio = sound();
+  document.addEventListener('visibilitychange', () => audio.pause(document.hidden));
 
   // ------------------------------------------------------------ sizes and the cached city
   function resize() {
@@ -118,7 +124,7 @@ export function initRooftop(ctx) {
     for (let i = 0; i < 110; i++) rain.push([r3(), r3(), 0.5 + r3() * 0.8]);
     return {
       sky, litAll, VW, rain,
-      glow: { gold: sprite('rgba(255,216,77,1)'), white: sprite('rgba(255,250,235,1)'), hunt: sprite('rgba(63,224,255,1)'), lock: sprite('rgba(255,59,107,1)'), watch: sprite('rgba(255,154,60,1)'), pink: sprite('rgba(255,79,184,1)') },
+      glow: { gold: sprite('rgba(255,216,77,1)'), white: sprite('rgba(255,250,235,1)'), hunt: sprite('rgba(63,224,255,1)'), lock: sprite('rgba(255,59,107,1)'), watch: sprite('rgba(255,154,60,1)'), pink: sprite('rgba(255,79,184,1)'), cover: sprite('rgba(63,107,255,1)') },
     };
   }
 
@@ -143,10 +149,13 @@ export function initRooftop(ctx) {
     const startLevel = Math.max(1, (st.lastLevel || 1) - R.ramp.restart_below);
     run = new Run(G, fixed || ((Date.now() / 1000) | 0), startLevel);
     ghost = st.timeline || null;
+    for (const k of Object.keys(fx)) if (k.endsWith('T')) fx[k] = -9; // a new run's clock starts at 0: forget the last run's moments
     const un = unlocked(G, st.best || 0);
     look.jacket = (un.jackets.find((u) => u.id === st.jacket) || un.jackets[0]).color;
     look.trail = (un.trails.find((u) => u.id === st.trail) || un.trails[0]).color;
     on = true; started = false;
+    // the music (owner, 2026-12-25): on from here until he leaves Rooftop Run, through ready screens and run reports
+    audio.start(); audio.streak(0);
     guided = (st.runs || 0) < 5;
     setLayout(st.layout || 'righty');
     show('roof');
@@ -218,11 +227,14 @@ export function initRooftop(ctx) {
     if (e.kind === 'commit') { fx.commitT = run.clock; audio.lock(); }
     if (e.kind === 'clutch') { fx.nearT = run.clock; audio.clutch(); }
     if (e.kind === 'release') audio.toss();
+    // a drone got to him after the ball was out: a late hit, counted, the run goes on
+    if (e.kind === 'late') { fx.lateT = run.clock; audio.late(); }
   }
   function onResult(res) {
     if (res.kind === 'catch') { fx.catchT = run.clock; audio.catch(run.streak); }
     if (res.kind === 'drop' || res.kind === 'dead') audio.drop();
     if (res.kind === 'dead') fx.deadT = run.clock;
+    if (res.kind === 'drop') { fx.dropT = run.clock; fx.dropWhy = res.why; }
     if (res.kind === 'hit' || res.kind === 'snatch') { fx.shakeT = run.clock; fx.overT = run.clock; audio.hit(); canvas.classList.add('over'); }
   }
 
@@ -236,7 +248,6 @@ export function initRooftop(ctx) {
 
   function finish() {
     cancelAnimationFrame(raf);
-    audio.stop();
     const p = progress();
     const st = { ...(p.rooftop || {}) };
     const rep = report(run);
@@ -248,13 +259,15 @@ export function initRooftop(ctx) {
     const after = unlocked(G, st.best || 0);
     const fresh = [...after.jackets.filter((u) => !before.jackets.includes(u)).map((u) => `${u.name} jacket`), ...after.trails.filter((u) => !before.trails.includes(u)).map((u) => `${u.name} trail`)];
     const f1 = (v) => (v == null ? '–' : `${v.toFixed(2)} s`);
-    const cause = rep.end === 'snatch' ? 'A watcher was still on him: toss only when his lantern glows gold.'
+    const cause = rep.endWhy === 'covered' ? 'Intercepted: his lantern was blue, his watcher on him. Throw only to gold.'
+      : rep.endWhy === 'late' ? 'Intercepted: his lantern was orange, closing: his watcher got back before the package. Throw only to gold.'
+      : rep.endWhy === 'strip' ? 'Strip-sack: the drone got you before the ball was out. Start the throw sooner, or move first.'
       : rep.endBy === 'edge' ? 'An edge got around you. When a drone breaks free on the outside, step UP: it can\'t turn up into the pocket.'
       : rep.endBy === 'free' ? 'A free drone got you. Nobody was blocking it: get the ball out fast, or keep your wingman in on it.'
       : rep.end === 'hit' ? 'An inside drone got you. When it turns red, step off its line.' : '';
     const side = (b, name) => `<li><b>${name}</b><span>${b.caught} of ${b.lit} lanterns</span></li>`;
     void f1;
-    $('rRepTitle').textContent = newBest ? 'New best run!' : 'Run over';
+    $('rRepTitle').textContent = newBest ? 'New best run!' : rep.end === 'snatch' ? 'Intercepted' : rep.endWhy === 'strip' ? 'Strip-sack' : 'Run over';
     $('rRepBig').textContent = run.score.toLocaleString();
     $('rRepSub').textContent = newBest ? `Your best is now ${run.score.toLocaleString()}` : `Best ${(st.best || 0).toLocaleString()}`;
     $('rRepList').innerHTML = [
@@ -263,6 +276,8 @@ export function initRooftop(ctx) {
       `<li><b>Last-second dodges</b><span>${rep.clutches}</span></li>`,
       `<li><b>Drones dodged</b><span>${rep.dodged} · edges beaten ${rep.edges}</span></li>`,
       `<li><b>Missed lanterns</b><span>${rep.missed}</span></li>`,
+      `<li><b>Incomplete</b><span>${rep.incompletions}</span></li>`,
+      rep.lateHits ? `<li><b>Hits after the throw</b><span>${rep.lateHits} · ${rep.gotItOut} just as it left</span></li>` : '',
       rep.reads ? `<li><b>Wingman calls</b><span>${rep.readsRight} of ${rep.reads} right · ${rep.pickups} pickups</span></li>` : '',
       side(rep.bySide.off, 'Blind side'), side(rep.bySide.throwing, 'Throwing side'),
       cause ? `<li class="tip"><span>${cause}</span></li>` : '',
@@ -423,7 +438,7 @@ export function initRooftop(ctx) {
     for (const b of tossEl.querySelectorAll('button')) {
       b.classList.toggle('dim', !holding && !pre);
       const f = holding && s.friends.find((x) => x.id === keys.get(b.dataset.n));
-      b.classList.toggle('lit', !!f && isLit(G, f, s.t));
+      b.classList.toggle('lit', !!f && lanternOf(G, f, s.t, s).state === 'open');
       // before the snap the buttons pick the threat his wingman stays in on
       const t = pre && [...run.round.threats].sort((a, c) => a.x - c.x)[Number(b.dataset.n) - 1];
       b.classList.toggle('pick', !!t && run.rb === t.id);
@@ -437,9 +452,13 @@ export function initRooftop(ctx) {
       setText('rPreRb', t ? 'Your wingman stays in on that drone. Tap it again to send him out.' : fine ? 'Your wingman breaks out for a short catch. Press a back-row drone\'s number to keep him in on it.' : 'Your wingman breaks out for a short catch. Tap a back-row drone to keep him in on it.');
     }
     // no banner saying how many come (owner, 2026-11-03): he sees it. A dead play (nobody left to throw to) says so.
-    const dead = run.phase !== 'pre' && run.clock - fx.deadT < 1.2;
-    $('rWave').classList.toggle('on', dead);
+    const sinceDrop = run.clock - fx.dropT, inc = run.phase !== 'pre' && sinceDrop >= 0 && sinceDrop < 1.2;
+    const dead = !inc && run.phase !== 'pre' && run.clock - fx.deadT >= 0 && run.clock - fx.deadT < 1.2;
+    const sinceLate = run.clock - fx.lateT, lateHit = !inc && !dead && run.phase !== 'pre' && sinceLate >= 0 && sinceLate < 1;
+    $('rWave').classList.toggle('on', dead || inc || lateHit);
+    if (lateHit) { setText('rWaveName', 'LATE HIT'); setText('rWaveHint', 'the ball was already out: the run goes on'); }
     if (dead) { setText('rWaveName', 'NOBODY OPEN'); setText('rWaveHint', 'every lantern went out: toss sooner'); }
+    if (inc) { setText('rWaveName', 'INCOMPLETE'); setText('rWaveHint', fx.dropWhy === 'feet' ? 'it sailed: set your feet before you throw' : fx.dropWhy === 'late' ? 'his window shut before it got there' : 'his lantern wasn\'t fully gold yet'); }
     // first runs: say what to do right now
     guideText(s, holding);
   }
@@ -450,13 +469,15 @@ export function initRooftop(ctx) {
     let text = '', kind = '';
     if (guided && started && run.phase === 'live') {
       const loose = live(s);
-      const lit = holding && s.friends.find((f) => isLit(G, f, s.t));
+      const lit = holding && s.friends.find((f) => lanternOf(G, f, s.t, s).state === 'open');
+      const closingOnly = holding && !lit && s.friends.some((f) => lanternOf(G, f, s.t, s).state === 'closing');
       const L = LAYOUTS[layout];
       if (loose.some((d) => d.edge)) { text = fine ? `EDGE COMING AROUND! STEP UP (${layout === 'lefty' ? 'W' : '↑'})` : 'EDGE COMING AROUND! FLICK UP'; kind = 'lock'; }
       else if (loose.some((d) => d.committed)) { text = fine ? `RED! OFF ITS LINE (${L.moveShort})` : 'RED! FLICK OFF ITS LINE'; kind = 'lock'; }
       else if (lit) { const n = friendNumber(s.friends, lit.id); text = `GOLD! TOSS TO ${n}${fine ? ` (${L.letters[n - 1]})` : ''}`; kind = 'gold'; }
+      else if (closingOnly) { text = 'ORANGE IS CLOSING · TOO LATE FOR HIM'; kind = 'warn'; }
       else if (s.drones.some((d) => d.phase === 'held' && s.t >= d.freeT - R.protection.strain)) { text = 'A BEAM IS BREAKING · FEEL IT'; kind = 'warn'; }
-      else if (holding) { text = 'EYES UP · WATCH FOR A GOLD LANTERN'; kind = 'warn'; }
+      else if (holding) { text = 'EYES UP · GOLD IS OPEN, BLUE IS COVERED'; kind = 'warn'; }
     }
     if (shown.rGuide !== text) { shown.rGuide = text; el.textContent = text; el.className = 'rguide' + (text ? ' on ' + kind : ''); }
   }
@@ -587,7 +608,9 @@ export function initRooftop(ctx) {
     g.drawImage(b.tex, A.x, A.y, B.x - A.x, Math.min(H * 2, Ab.y - A.y));
     line(A, B, b.trim, 2);
     // the friend: a figure on the edge, lantern up
-    const lit = isLit(G, f, s.t) && !s.result;
+    // gold only when a throw now is caught; orange when it would arrive after his window shuts; blue when covered
+    const lan = s.result ? { state: 'covered', closing: 0 } : lanternOf(G, f, s.t, s);
+    const lit = lan.state === 'open', closing = lan.state === 'closing', covered = lan.state === 'covered';
     const feet = project(f.x, top, z0 + 0.5); if (!feet) { g.globalAlpha = 1; return; }
     const k = feet.s * 1.35, wave = lit ? Math.sin(run.clock * 9) * 0.12 : 0;
     const hx = feet.x + f.drift * -k * (lit ? 0.32 : 0.3), hy = feet.y - k * (lit ? 2.0 + wave : 1.05);
@@ -609,18 +632,22 @@ export function initRooftop(ctx) {
       const pulse = 1 + Math.sin(run.clock * 8) * 0.08, r = Math.max(26, k * 2.2) * pulse;
       g.globalAlpha = 0.9 * fade; g.drawImage(layers.glow.gold, hx - r, hy - r, r * 2, r * 2);
       g.globalAlpha = fade; g.fillStyle = GOLD_CORE; g.beginPath(); g.arc(hx, hy, Math.max(3, k * 0.13), 0, Math.PI * 2); g.fill();
-    } else { g.globalAlpha = 0.45 * fade; g.drawImage(layers.glow.watch, hx - 6, hy - 6, 12, 12); }
+    } else if (closing) {
+      // flickering orange, and fading as it closes
+      const r = Math.max(18, k * 1.5) * (0.8 + 0.2 * Math.sin(run.clock * 24));
+      g.globalAlpha = (0.9 - 0.4 * lan.closing) * fade; g.drawImage(layers.glow.watch, hx - r, hy - r, r * 2, r * 2);
+    } else { const r = Math.max(12, k * 0.9); g.globalAlpha = 0.85 * fade; g.drawImage(layers.glow.cover, hx - r, hy - r, r * 2, r * 2); }
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = fade;
     // his tag: his shape (and his key on a computer), gold when his lantern is lit
-    const num = friendNumber(s.friends, f.id), label = fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num);
+    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + (covered ? ' ✕' : closing ? ' !' : '');
     const ty = feet.y - k * 2.5 - 16;
     g.font = `800 ${Math.round(Math.max(13, Math.min(20, k * 0.5)))}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const tw = g.measureText(label).width + 14;
-    g.fillStyle = lit ? GOLD : 'rgba(10,8,20,0.8)'; roundRect(feet.x - tw / 2, ty - 11, tw, 22, 6); g.fill();
-    g.strokeStyle = lit ? GOLD : 'rgba(255,255,255,0.35)'; g.lineWidth = 1.5; g.stroke();
-    g.fillStyle = lit ? '#1A1206' : '#FFFFFF'; g.fillText(label, feet.x, ty + 1);
-    // his watcher: tight on him, drifting off when the lantern lights
-    const sep = separation(G, f, s.t);
+    g.fillStyle = lit ? GOLD : closing ? CLOSING : COVER_TAG; roundRect(feet.x - tw / 2, ty - 11, tw, 22, 6); g.fill();
+    g.strokeStyle = lit ? GOLD : closing ? CLOSING : COVER; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = lit || closing ? '#1A1206' : '#FFFFFF'; g.fillText(label, feet.x, ty + 1);
+    // his watcher: tight on him, drifting off when the lantern lights, coming back as it closes
+    const tight = R.friends.watcher.tight, sep = separation(G, f, s.t) * (1 - 0.7 * lan.closing) + tight * 0.7 * lan.closing;
     const w = project(f.x + f.drift * sep, top + 1.7 + Math.sin(run.clock * 3 + f.x) * 0.12, z0 + 0.2);
     if (w) mini(w, WATCH, 0.8);
     g.globalAlpha = 1;
@@ -658,7 +685,7 @@ export function initRooftop(ctx) {
   /** One of his protectors (his team, see-through): a low hovering shield unit, so the view stays clear. His wingman
    * looks exactly the same, with no label (owner, 2026-11-02); no rating shows: he learns who holds by feel. */
   function protector(p, s) {
-    const c = project(p.x, 0.45, p.z); if (!c) return;
+    const at = s.protectorAt(p), c = project(at.x, 0.45, at.z); if (!c) return;
     const k = c.s;
     g.save();
     g.globalAlpha = 0.35; g.fillStyle = '#5B8DEF';
@@ -669,7 +696,6 @@ export function initRooftop(ctx) {
     g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.8;
     g.drawImage(layers.glow.hunt, c.x - k * 0.12, c.y - k * 0.28, k * 0.24, k * 0.24);
     g.restore();
-    void s;
   }
 
   /** The beams: each protector's beam on the drone he holds, flickering red as it is about to break. */
@@ -692,19 +718,20 @@ export function initRooftop(ctx) {
     const u = Math.min(1, s.t / 1.2), rb = s.round.rb;
     const x = rb.x + (f.x - rb.x) * u, z = rb.z + (f.z - rb.z) * u;
     const feet = project(x, 0, z); if (!feet) return;
-    const k = feet.s, lit = isLit(G, f, s.t) && !s.result;
+    const k = feet.s, lit = !s.result && lanternOf(G, f, s.t, s).state === 'open';
     g.save(); g.globalAlpha = 0.5 * fade; g.fillStyle = '#5B8DEF';
     g.beginPath(); g.ellipse(feet.x, feet.y - k * 0.7, k * 0.26, k * 0.55, 0, 0, Math.PI * 2); g.fill();
     g.beginPath(); g.arc(feet.x, feet.y - k * 1.35, k * 0.18, 0, Math.PI * 2); g.fill();
     g.restore();
     const hx = feet.x, hy = feet.y - k * 1.8;
     if (lit) { g.globalCompositeOperation = 'lighter'; const r0 = Math.max(24, k * 1.4); g.drawImage(layers.glow.gold, hx - r0, hy - r0, r0 * 2, r0 * 2); g.globalCompositeOperation = 'source-over'; }
-    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + ' Wingman';
+    const lan = s.result ? { state: 'covered' } : lanternOf(G, f, s.t, s), closing = lan.state === 'closing', covered = lan.state === 'covered';
+    const num = friendNumber(s.friends, f.id), label = (fine ? `${num} · ${LAYOUTS[layout].letters[num - 1]}` : String(num)) + ' Wingman' + (covered ? ' ✕' : closing ? ' !' : '');
     g.font = `800 15px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     const tw = g.measureText(label).width + 14, ty = hy - 16;
-    g.fillStyle = lit ? GOLD : 'rgba(10,8,24,0.8)'; roundRect(hx - tw / 2, ty - 11, tw, 22, 6); g.fill();
-    g.strokeStyle = lit ? GOLD : 'rgba(156,193,255,0.6)'; g.lineWidth = 1.5; g.stroke();
-    g.fillStyle = lit ? '#1A1206' : '#FFFFFF'; g.fillText(label, hx, ty + 1);
+    g.fillStyle = lit ? GOLD : closing ? CLOSING : covered ? COVER_TAG : 'rgba(10,8,24,0.8)'; roundRect(hx - tw / 2, ty - 11, tw, 22, 6); g.fill();
+    g.strokeStyle = lit ? GOLD : closing ? CLOSING : covered ? COVER : 'rgba(156,193,255,0.6)'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = lit || closing ? '#1A1206' : '#FFFFFF'; g.fillText(label, hx, ty + 1);
   }
 
   /** A hunter drone: four rotors, a body, an eye that turns from cyan (hunting) to red (locked on), a light trail.
@@ -809,7 +836,7 @@ export function initRooftop(ctx) {
       // the glove
       g.fillStyle = '#16121F'; g.beginPath(); g.ellipse(gx, gy, u * 0.055, u * 0.048, side * 0.4, 0, Math.PI * 2); g.fill();
       g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.ellipse(gx - side * u * 0.012, gy - u * 0.02, u * 0.03, u * 0.014, side * 0.4, 0, Math.PI * 2); g.fill();
-      if (own && s.holding && run.phase === 'live') {
+      if (own && (s.holding || (s.toss && s.t < s.toss.release)) && run.phase === 'live') {
         const k = u * 0.085, px = gx - side * u * 0.01, py = gy - u * 0.06;
         g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.3; g.drawImage(layers.glow.gold, px - k * 1.1, py - k * 1.1, k * 2.2, k * 2.2); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
         g.fillStyle = '#E8B04A'; g.fillRect(px - k / 2, py - k / 2, k, k);
@@ -845,9 +872,10 @@ export function initRooftop(ctx) {
   return { start, end, isOn: () => on };
 }
 
-/** Sound: a synth beat that builds with the streak, and the game's sound effects. Made in code, no files. */
-function sound() {
-  let ac = null, master = null, timer = 0, beat = 0, layers = 1, muted = false, next = 0;
+/** Sound: the music (src/game/music.js, it builds with the streak) and the game's sound effects. Made in code, no
+ * files. Shared with the Quest page (src/quest). */
+export function sound() {
+  let ac = null, master = null, music = null, muted = false;
   try { muted = localStorage.getItem('roof-muted') === '1'; } catch { /* storage blocked */ }
   const btn = document.getElementById('rMute');
   const paint = () => { if (btn) { btn.textContent = muted ? '♪̸' : '♪'; btn.setAttribute('aria-pressed', String(!muted)); } };
@@ -857,6 +885,8 @@ function sound() {
     if (ac) return true;
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
     ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
+    // under the cues: 0.22 overall (0.5 x 0.44), so the buzz of a drone he can't see stays clear
+    music = createMusic(ac, master, 0.44);
     return true;
   }
   function tone(freq, t, dur, type = 'sine', vol = 0.2, slide = 0) {
@@ -872,19 +902,6 @@ function sound() {
     n.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = hp; v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(f); f.connect(v); v.connect(master); n.start(t); n.stop(t + dur);
   }
-  const BASS = [55, 55, 65.4, 49];
-  function schedule() {
-    const spb = 60 / 118 / 2;
-    while (next < ac.currentTime + 0.2) {
-      const step = beat % 8, bar = Math.floor(beat / 8) % 4;
-      if (step % 2 === 0) tone(110, next, 0.18, 'sine', 0.35, 0.35);
-      if (layers >= 2 && step % 2 === 1) noise(next, 0.04, 0.08, 7000);
-      if (layers >= 3) tone(BASS[bar] * (step === 6 ? 2 : 1), next, spb * 0.9, 'sawtooth', 0.05);
-      if (layers >= 4 && step % 4 === 2) noise(next, 0.12, 0.12, 1500);
-      if (layers >= 5 && (step === 0 || step === 3 || step === 5)) tone([440, 523, 587, 392][bar] * (step === 3 ? 1.5 : 1), next, 0.22, 'triangle', 0.05);
-      next += spb; beat++;
-    }
-  }
   const at = () => ac.currentTime + 0.01;
   let lastBuzz = 0;
   /** A sound in his left or right ear (side -1 or +1). */
@@ -893,21 +910,31 @@ function sound() {
     if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = side * 0.9; out.connect(p); p.connect(master); } else out.connect(master);
   }
   return {
-    start() { if (!ensure()) return; if (ac.state === 'suspended') ac.resume(); layers = 1; beat = 0; next = ac.currentTime + 0.05; clearInterval(timer); timer = setInterval(schedule, 50); },
-    stop() { clearInterval(timer); timer = 0; },
-    streak(n) { layers = 1 + Math.min(4, Math.floor(n / 2) + (n > 0 ? 1 : 0)); },
+    /** Inside a tap, click or trigger pull: browsers keep audio muted until the person does something. */
+    unlock() { if (ensure() && ac.state === 'suspended') ac.resume(); },
+    /** Into the game: the music fades in and plays until stop(). */
+    start() { if (!ensure()) return; if (ac.state === 'suspended') ac.resume(); music.start(); },
+    /** Out of the game. */
+    stop() { if (music) music.stop(); },
+    /** The game is hidden (the app in the background, the Quest's menu open) or back. */
+    pause(hidden) { if (music) music.setPaused(hidden); },
+    /** His streak: the music adds layers as it grows. */
+    streak(n) { if (music) music.setEnergy(n); },
+    get music() { return music; },
     toss() { if (ac) noise(at(), 0.18, 0.2, 2500); },
     catch(n) { if (!ac) return; const b = 660 * Math.pow(2, Math.min(n, 8) / 12); tone(b, at(), 0.25, 'triangle', 0.18); tone(b * 1.5, at() + 0.08, 0.3, 'triangle', 0.15); },
     drop() { if (ac) tone(220, at(), 0.3, 'triangle', 0.12, 0.6); },
     near() { if (ac) { noise(at(), 0.25, 0.25, 1200); tone(900, at(), 0.2, 'sine', 0.08, 2); } },
     clutch() { if (ac) { noise(at(), 0.3, 0.3, 900); [880, 1320, 1760].forEach((f, i) => tone(f, at() + i * 0.05, 0.18, 'square', 0.05)); } },
     lock() { if (ac) tone(1760, at(), 0.06, 'square', 0.04); },
-    hit() { if (!ac) return; tone(120, at(), 0.5, 'sawtooth', 0.3, 0.3); noise(at(), 0.4, 0.3, 300); clearInterval(timer); },
+    hit() { if (!ac) return; tone(120, at(), 0.5, 'sawtooth', 0.3, 0.3); noise(at(), 0.4, 0.3, 300); music.hit(); },
     level() { if (!ac) return; [523, 659, 784].forEach((f, i) => tone(f, at() + i * 0.07, 0.2, 'triangle', 0.12)); },
     snap() { if (ac) { tone(180, at(), 0.12, 'square', 0.12, 0.5); noise(at(), 0.08, 0.15, 2000); } },
     strain() { if (ac) tone(300, at(), 0.25, 'sawtooth', 0.05, 1.6); },
     pickup() { if (ac) { tone(140, at(), 0.2, 'square', 0.15, 0.6); noise(at(), 0.1, 0.2, 600); } },
     missed() { if (ac) tone(330, at(), 0.25, 'triangle', 0.08, 0.7); },
+    /** A late hit (the ball was already out): a thud, nothing like the end of a run. */
+    late() { if (ac) { tone(110, at(), 0.22, 'sawtooth', 0.14, 0.5); noise(at(), 0.18, 0.18, 500); } },
     edge(side) { if (ac) panned(side, () => { const o = ac.createOscillator(), v = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(220, at()); o.frequency.exponentialRampToValueAtTime(520, at() + 0.35); v.gain.setValueAtTime(0.12, at()); v.gain.exponentialRampToValueAtTime(0.0001, at() + 0.4); o.connect(v); o.start(at()); o.stop(at() + 0.42); return v; }); },
     buzz(side, near) {
       // an edge he can't see: a buzz in that ear, louder as it closes (a few times a second)

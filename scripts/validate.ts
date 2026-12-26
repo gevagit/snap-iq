@@ -50,9 +50,14 @@ if (!isMainThread) {
   // Rooftop Run (not football): its settings, the glossary terms it names plays with, and that every play at every
   // level is fair whatever the RB call
   const glossaryIds = new Set((raw.glossary as { terms: { id: string }[] }).terms.map((t) => t.id));
-  const roof = sweepRooftop(makeGame(raw.rooftop, parsePlayContent(raw).quarterback.throwing_hand), 30);
+  const hand = parsePlayContent(raw).quarterback.throwing_hand;
+  const roof = sweepRooftop(makeGame(raw.rooftop, hand), 30);
+  // the Quest: every play fair at a person's speed, on its own timings
+  const vr = sweepRooftop(makeGame(raw.rooftop, hand, 'body'), 30);
+  roof.failures.push(...vr.failures.map((f) => `Quest (body): ${f}`));
   for (const t of PLAY_TERMS) if (!glossaryIds.has(t)) roof.failures.push(`rooftop: names plays with unknown glossary term ${t}`);
   console.log(`Rooftop Run sweep: ${roof.rounds} plays (by set-up, front-back: ${Object.entries(roof.byBox).map(([k, v]) => `${k} ${v}`).join(', ')}).`);
+  console.log(`Rooftop Run sweep on the Quest (body speed): ${vr.rounds} plays.`);
   if (roof.failures.length) {
     console.error(`\n${roof.failures.length} Rooftop Run problem(s):`);
     for (const f of roof.failures.slice(0, 25)) console.error(`  - ${f}`);

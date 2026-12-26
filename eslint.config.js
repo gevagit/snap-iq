@@ -6,8 +6,8 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    // the game's browser scripts and its service worker
-    files: ['src/game/**/*.js', 'scripts/**/*.mjs'],
+    // the game's browser scripts (iPad and Quest) and its service worker
+    files: ['src/game/**/*.js', 'src/quest/**/*.js', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: Object.fromEntries(
         ['window', 'document', 'performance', 'localStorage', 'navigator', 'location', 'requestAnimationFrame', 'cancelAnimationFrame', 'self', 'caches', 'fetch', 'URL', 'URLSearchParams', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']

@@ -28,7 +28,7 @@ export const RooftopRules = z
       linemen: z.number().int().min(1).max(7), ahead: z.number().positive(), spacing: z.number().positive(),
       strength: RangeByLevel, rb_strength: RangeByLevel, hold_max: z.number().positive(),
       double: z.number().min(0), strain: z.number().min(0), engage: z.number().positive(),
-      bust: StartEnd,
+      bust: StartEnd, give: z.number().min(0), give_max: z.number().min(0),
     }).strict(),
     rush: z.object({
       boxes: z.array(z.object({
@@ -41,7 +41,7 @@ export const RooftopRules = z
     drones: z.object({
       height: z.number().positive(), hit: z.number().positive(), near: z.number().positive(), react: z.number().min(0),
       inside: z.object({ speed: StartEnd, free_speed: StartEnd, commit: StartEnd, turn: z.number().positive() }).strict(),
-      edge: z.object({ speed: StartEnd, wide: z.number().positive(), behind: z.number().positive() }).strict(),
+      edge: z.object({ speed: StartEnd, wide: z.number().positive(), behind: z.number().positive(), contain: z.number().positive() }).strict(),
     }).strict(),
     friends: z.object({
       count: z.array(z.number().int().min(1).max(5)).min(1),
@@ -53,23 +53,45 @@ export const RooftopRules = z
       sooner: z.number().min(0), length: Range, chance: StartEnd,
       rb: z.object({ open: Range, length: Range, chance: z.number().min(0).max(1), out: z.number().positive(), depth: z.number() }).strict(),
     }).strict(),
-    toss: z.object({ release: z.number().min(0), speed: z.number().positive() }).strict(),
+    toss: z.object({ release: z.number().min(0), speed: z.number().positive(), feet: z.number().positive() }).strict(),
     ramp: z.object({ rounds_per_level: z.number().int().positive(), levels: z.number().int().positive(), restart_below: z.number().int().min(0) }).strict(),
     scoring: z.object({
       delivery: z.number().min(0), quick: z.number().min(0), quick_until: z.number().positive(), missed: z.number().min(0),
       near_miss: z.number().min(0), pickup: z.number().min(0), streak_step: z.number().min(0), streak_cap: z.number().min(1),
       clutch: z.object({ window: z.number().positive(), points: z.number().min(0) }).strict(),
+      got_it_out: z.object({ window: z.number().positive(), points: z.number().min(0) }).strict(),
     }).strict(),
     beats: z.object({ countdown: z.number().positive(), result: z.number().min(0), jump: z.number().positive(), over: z.number().min(0), dead: z.number().min(0) }).strict(),
     unlocks: z.object({ jackets: z.array(Look).min(1), trails: z.array(Look).min(1) }).strict(),
+    // the Quest (owner, 2026-12-25): he moves with his body, slower than a thumb tap; these replace the numbers above there
+    vr: z.object({
+      courier: z.object({ dash: z.number().positive(), accel: z.number().positive() }).strict(),
+      drones: z.object({
+        inside: z.object({ speed: StartEnd, free_speed: StartEnd, commit: StartEnd }).strict(),
+        edge: z.object({ speed: StartEnd }).strict(),
+      }).strict(),
+    }).strict(),
     reviewed: z.boolean(),
   })
   .strict();
 export type Rules = z.infer<typeof RooftopRules>;
 
-/** The game's settings plus his throwing hand (his blind side is his off-hand side). */
-export interface Game { r: Rules; hand: 'left' | 'right' }
-export function makeGame(raw: unknown, hand: 'left' | 'right'): Game { return { r: RooftopRules.parse(raw), hand }; }
+/** How he moves: thumb taps (the iPad, a game controller) or his own body (the Quest). */
+export type Mode = 'taps' | 'body';
+/** The game's settings plus his throwing hand (his blind side is his off-hand side) and how he moves. In body mode
+ * the settings' `vr` numbers replace the tap-speed ones, and every play is checked as fair at a person's speed. */
+export interface Game { r: Rules; hand: 'left' | 'right'; mode: Mode }
+export function makeGame(raw: unknown, hand: 'left' | 'right', mode: Mode = 'taps'): Game {
+  const base = RooftopRules.parse(raw);
+  if (mode === 'taps') return { r: base, hand, mode };
+  const v = base.vr, d = base.drones;
+  const r: Rules = {
+    ...base,
+    courier: { ...base.courier, ...v.courier },
+    drones: { ...d, inside: { ...d.inside, ...v.drones.inside }, edge: { ...d.edge, ...v.drones.edge } },
+  };
+  return { r, hand, mode };
+}
 /** +1 when his off-hand side is to the right of the view (a left-handed courier), -1 otherwise. */
 export const offSign = (g: Game) => (g.hand === 'left' ? 1 : -1);
 
@@ -93,6 +115,8 @@ export function checkRules(r: Rules): string[] {
   const lit = r.friends.watcher.tight + r.friends.lit * (r.friends.watcher.open - r.friends.watcher.tight);
   if (r.friends.snatch >= lit) e.push(`${file}: snatch reach must be closer than a lit lantern's watcher`);
   if (r.friends.length[0] < 1 || r.friends.length[1] > 3) e.push(`${file}: a lantern stays lit 1 to 3 seconds (owner)`);
+  if (r.toss.release > 0.6) e.push(`${file}: a throw leaves his hand within 0.6 s of the button`);
+  if (r.protection.give_max > r.protection.ahead - 1.2) e.push(`${file}: the pocket may collapse at most to 1.2 m in front of his spot (give_max)`);
   for (const b of r.rush.boxes) {
     if (b.front + b.back > 8 || b.front + b.back < 3) e.push(`${file}: set-up ${b.id} has ${b.front + b.back} drones (3 to 8)`);
     if (b.front < 2) e.push(`${file}: set-up ${b.id} needs at least 2 drones in the front row`);
@@ -146,6 +170,22 @@ export function separation(g: Game, f: Friend, t: number): number {
 }
 export const litAt = (g: Game) => g.r.friends.watcher.tight + g.r.friends.lit * (g.r.friends.watcher.open - g.r.friends.watcher.tight);
 export const isLit = (g: Game, f: Friend, t: number) => separation(g, f, t) >= litAt(g) - 1e-9;
+
+/** What a lantern says (owner, 2026-12-26: a gold lantern must never be picked off). */
+export type LanternState = 'open' | 'closing' | 'covered';
+/**
+ * His lantern right now, for a throw from `from` (where he stands): 'open' (gold) a throw now is caught; 'closing'
+ * (orange) lit, but a throw now would get there after his window shuts, so it is picked off or falls incomplete;
+ * 'covered' (blue) his watcher is on him, or not yet off him. `closing` says how far into closing it is (0 to 1), for
+ * drawing his watcher coming back.
+ */
+export function lanternOf(g: Game, f: Friend, t: number, from: { x: number; z: number }): { state: LanternState; closing: number } {
+  const rel = t + g.r.toss.release, flight = Math.hypot(f.x - from.x, f.z - from.z) / g.r.toss.speed;
+  if (!isLit(g, f, rel)) return { state: 'covered', closing: 0 };
+  if (isLit(g, f, rel + flight)) return { state: 'open', closing: 0 };
+  const w = f.windows.find(([a, b]) => rel >= a && rel <= b);
+  return { state: 'closing', closing: w ? clamp((rel - (w[1] - flight)) / Math.max(0.2, flight), 0, 1) : 1 };
+}
 
 // ------------------------------------------------------------------ the play
 /** How wide his view is (degrees, across). */
@@ -220,20 +260,29 @@ export function draftRound(g: Game, level: number, seed: number): Round {
   // lanterns: each route opens on its timing, sooner (and more of them) the more drones rush; 1 to 3 s each
   const rushing = rushers.filter((d) => d.blitz).length + threats.filter((t) => t.blitz).length;
   const sooner = F.sooner * (rushing - 4), chance = clamp(atLevel(F.chance, u) + 0.1 * (rushing - 4), 0.2, 1);
-  const open = (f: Friend) => { const t0 = Math.max(0.4, between(rand, F.open[f.route as 'quick' | 'mid' | 'deep']) - sooner); f.windows.push([t0, t0 + between(rand, F.length)]); };
+  // a lantern stays GOLD 1 to 3 s (owner, 2026-12-26): his window also covers the ball's flight to him and the watcher
+  // easing off and back, so a throw at any moment of the gold is caught (lanternOf)
+  const extra = (f: { x: number; z: number }) => Math.hypot(f.x - sx, f.z - sz) / r.toss.speed + 2 * F.lit * F.watcher.change;
+  const open = (f: Friend) => { const t0 = Math.max(0.4, between(rand, F.open[f.route as 'quick' | 'mid' | 'deep']) - sooner); f.windows.push([t0, t0 + between(rand, F.length) + extra(f)]); };
   for (const f of friends) if (rand() < chance) open(f);
   // somebody always comes open: the quickest route
   if (!friends.some((f) => f.windows.length)) open([...friends].sort((a, b) => a.z - b.z)[0]!);
   // the wingman breaking out comes open late (3 s or more) and only now and then: a last resort, not the first look
   const rbT = between(rand, F.rb.open), rbLen = between(rand, F.rb.length), rbOpen = rand() < F.rb.chance;
-  const rbRoute: Friend = { id: RB_ID, x: sx + off * F.rb.out, z: sz + F.rb.depth, rise: 0, route: 'rb', side: 'off', drift: off === 1 ? 1 : -1, windows: rbOpen ? [[rbT, rbT + rbLen]] : [] };
+  const rbAt = { x: sx + off * F.rb.out, z: sz + F.rb.depth };
+  const rbRoute: Friend = { id: RB_ID, ...rbAt, rise: 0, route: 'rb', side: 'off', drift: off === 1 ? 1 : -1, windows: rbOpen ? [[rbT, rbT + rbLen + extra(rbAt)]] : [] };
   return { seed, level, box: box.id, protectors, rb, rushers, threats, bust, friends, rbRoute, jitter };
 }
 
 // ------------------------------------------------------------------ one play, live
 /** One tap moves him one step: x across (-1 left, +1 right), z ahead (+1) or back (-1); a sharper flick (power above
- * 1) is a longer, faster step. No tap: he stays where his taps put him. */
-export interface Input { tap?: { x: number; z: number; power?: number } }
+ * 1) is a longer, faster step. No tap: he stays where his taps put him.
+ * `at` (the Quest page, owner 2026-12-24: legs and body, not a stick): where his body is on the roof right now, from
+ * the headset. It replaces taps: he moves himself, and the game only keeps him on his roof. */
+export interface Input { tap?: { x: number; z: number; power?: number }; at?: { x: number; z: number } }
+/** How much of each step's measured speed is kept when his body moves him (smooths the headset's jitter out of the
+ * speed the inside drones lead him by). */
+const BODY_SMOOTH = 0.35;
 export type Action = { kind: 'toss'; target: string };
 export type Phase = 'pre' | 'engage' | 'held' | 'free' | 'drop';
 export interface Drone {
@@ -247,23 +296,35 @@ export interface Drone {
   blocker: string | null; freeT: number;
   /** an inside drone locks on (eye and ring red) this long before it would reach him; an edge locks when it breaks free */
   commitIn: number; committed: boolean; commitT: number | null;
-  /** an edge: the depth he stood at when it broke free (it goes around to it, chasing him sideways and back); its leg */
-  z0: number; leg: number;
+  /** an edge: the depth and the spot across he stood at when it broke free (it goes around to that depth, chasing him
+   * sideways and back; if he slides its way past `contain` it squeezes straight at him); its leg */
+  z0: number; x0: number; leg: number;
+  /** it got to him after the ball was out: a late hit (no harm done) */
+  late: boolean;
   passed: boolean; gone: boolean; minD: number;
   /** his distance off its line when it locked on; when he was clear of it */
   perp0: number; clearT: number | null; near: boolean; clutch: boolean;
 }
+/** Why a throw failed. Intercepted ('snatch', the run ends): 'covered' (his lantern was blue, the watcher on him, when
+ * it left the hand) or 'late' (his window shut before it got there). Incomplete ('drop', the streak resets): 'between'
+ * (the window was opening or closing as it left), 'late' (it shut, but the watcher wasn't on him yet) or 'feet' (he was
+ * still moving when he threw: it sailed). */
+export type Why = 'covered' | 'late' | 'between' | 'feet';
 export type Result =
   | { kind: 'catch'; target: string; t: number; release: number }
-  | { kind: 'drop'; target: string; t: number; release: number }
-  | { kind: 'snatch'; target: string; t: number; release: number }
-  | { kind: 'hit'; by: string; t: number }
+  | { kind: 'drop'; target: string; t: number; release: number; why: Why }
+  | { kind: 'snatch'; target: string; t: number; release: number; why: Why }
+  /** a drone got him while he held it; `strip` if he had started to throw (a strip-sack) */
+  | { kind: 'hit'; by: string; t: number; strip: boolean }
   /** he still held it when every lantern had gone out and nothing was loose: the play is dead, on to the next */
   | { kind: 'dead'; t: number };
-export interface Toss { target: string; press: number; release: number; arrive: number; kind: 'catch' | 'drop' | 'snatch' }
+/** A throw: decided when it leaves his hand (`kind` is null until then: the throwing motion). */
+export interface Toss { target: string; press: number; release: number; arrive: number; kind: 'catch' | 'drop' | 'snatch' | null; why?: Why }
 export type SimEvent =
   | { kind: 'near' | 'commit' | 'release' | 'free' | 'strain' | 'drop' | 'pickup' | 'missed'; id: string }
-  | { kind: 'clutch'; id: string; margin: number };
+  | { kind: 'clutch'; id: string; margin: number }
+  /** a drone got to him `margin` seconds after the ball was out: a late hit, the throw stands */
+  | { kind: 'late'; id: string; margin: number };
 
 export class RoundSim {
   t = 0;
@@ -281,6 +342,9 @@ export class RoundSim {
   missed = 0;
   /** lantern windows already counted as missed */
   lost: Record<string, boolean> = {};
+  /** how far each protector has been pushed back toward him while holding his drone (the pocket collapsing) */
+  push: Record<string, number> = {};
+  lateHits = 0;
   /** the threat the RB picks up (it blitzed and he was kept in on it), if any */
   readonly rbOn: string | null;
   constructor(readonly g: Game, readonly round: Round, rb: string | null = null) {
@@ -323,7 +387,7 @@ export class RoundSim {
       this.drones.push({
         id: d.id, threat: d.threat, edge: d.edge, side: d.side, x: d.x, z: d.z, dx: 0, dz: -1, h: D.height, speed: 0,
         phase: 'pre', blocker: b, freeT: d.blitz ? d.delay + (b ? P.engage + hold(d) : 0) : Infinity, delay: d.delay,
-        commitIn: atLevel(D.inside.commit, u), committed: false, commitT: null, z0: 0, leg: 0,
+        commitIn: atLevel(D.inside.commit, u), committed: false, commitT: null, z0: 0, x0: 0, leg: 0, late: false,
         passed: false, gone: false, minD: Infinity, perp0: 0, clearT: null, near: false, clutch: false,
       });
     }
@@ -335,52 +399,80 @@ export class RoundSim {
     c.drones = this.drones.map((d) => ({ ...d }));
     c.toss = this.toss && { ...this.toss };
     c.lost = { ...this.lost };
+    c.push = { ...this.push };
     c.events = [];
     return c;
   }
   get holding() { return !this.toss && !this.result; }
   friend(id: string) { return this.friends.find((f) => f.id === id); }
-  /** Where a protector stands (the RB steps up beside him when he blocks). */
+  /** Where a protector stands: pushed back toward him while he holds his drone (the RB steps up beside him to block). */
   blockerAt(id: string): { x: number; z: number } {
     if (id === 'RB') return { x: this.round.rb.x, z: this.round.rb.z + 0.4 };
     const p = this.round.protectors.find((q) => q.id === id)!;
-    return { x: p.x, z: p.z };
+    return { x: p.x, z: p.z - (this.push[id] ?? 0) };
   }
+  /** Where to draw a protector now (the RB stands at his spot until he blocks). */
+  protectorAt(p: Protector): { x: number; z: number } { return p.rb ? { x: p.x, z: p.z } : this.blockerAt(p.id); }
 
   act(a: Action) {
     if (a.kind !== 'toss' || !this.holding) return;
     const f = this.friend(a.target);
     if (!f) return; // no such friend this play: nothing happens
+    // the throwing motion: the package leaves his hand `release` later (a hit before that is a strip-sack)
     const release = this.t + this.g.r.toss.release;
-    const sep = separation(this.g, f, release);
-    const kind = sep >= litAt(this.g) - 1e-9 ? 'catch' : sep < this.g.r.friends.snatch ? 'snatch' : 'drop';
     const flight = Math.hypot(f.x - this.x, f.z - this.z) / this.g.r.toss.speed;
-    this.toss = { target: f.id, press: this.t, release, arrive: release + flight, kind };
+    this.toss = { target: f.id, press: this.t, release, arrive: release + flight, kind: null };
+  }
+
+  /** The package leaves his hand: caught only if his lantern is gold now and still gold when it gets there, and he
+   * threw from set feet. Thrown at a blue lantern (the watcher on him), or into a window that shut on it, it is picked
+   * off. */
+  private decide() {
+    const T = this.toss!, f = this.friend(T.target)!, F = this.g.r.friends, lit = litAt(this.g) - 1e-9;
+    const atRelease = separation(this.g, f, T.release), atArrival = separation(this.g, f, T.arrive);
+    const moving = Math.hypot(this.vx, this.vz) > this.g.r.toss.feet;
+    const [kind, why]: [Toss['kind'], Why | undefined] =
+      atRelease < F.snatch ? ['snatch', 'covered']
+        : atRelease < lit ? ['drop', 'between']
+          : atArrival < F.snatch ? ['snatch', 'late']
+            : atArrival < lit ? ['drop', 'late']
+              : moving ? ['drop', 'feet']
+                : ['catch', undefined];
+    T.kind = kind;
+    if (why) T.why = why;
   }
 
   step(u: Input) {
     if (this.result) return;
     const r = this.g.r, dt = STEP;
     this.events = [];
-    // his feet: each tap sends him one step further (a sharp flick further and faster); he dashes there and stops
     const hw = r.roof.half_width - 0.4, zb = r.roof.back + 0.4, zf = -r.roof.back - 0.4;
-    if (u.tap && (u.tap.x || u.tap.z)) {
-      const pw = clamp(u.tap.power ?? 1, 1, r.courier.power_max), m = Math.hypot(u.tap.x, u.tap.z);
-      this.tx = clamp(this.tx + (u.tap.x / m) * r.courier.step * pw, -hw, hw);
-      this.tz = clamp(this.tz + (u.tap.z / m) * r.courier.step * pw, zb, zf);
-      this.dash = r.courier.dash * pw;
-      this.taps++;
+    if (u.at) {
+      // his body (the Quest's headset): he is where he really is; his speed comes from how he moves
+      const nx = clamp(u.at.x, -hw, hw), nz = clamp(u.at.z, zb, zf);
+      this.vx += ((nx - this.x) / dt - this.vx) * BODY_SMOOTH;
+      this.vz += ((nz - this.z) / dt - this.vz) * BODY_SMOOTH;
+      this.x = nx; this.z = nz; this.tx = nx; this.tz = nz;
+    } else {
+      // his feet: each tap sends him one step further (a sharp flick further and faster); he dashes there and stops
+      if (u.tap && (u.tap.x || u.tap.z)) {
+        const pw = clamp(u.tap.power ?? 1, 1, r.courier.power_max), m = Math.hypot(u.tap.x, u.tap.z);
+        this.tx = clamp(this.tx + (u.tap.x / m) * r.courier.step * pw, -hw, hw);
+        this.tz = clamp(this.tz + (u.tap.z / m) * r.courier.step * pw, zb, zf);
+        this.dash = r.courier.dash * pw;
+        this.taps++;
+      }
+      const ex = this.tx - this.x, ez = this.tz - this.z, ed = Math.hypot(ex, ez);
+      const want = ed < 1e-4 ? 0 : Math.min(this.dash, Math.sqrt(2 * r.courier.accel * ed), ed / dt);
+      const wx = ed < 1e-4 ? 0 : (ex / ed) * want, wz = ed < 1e-4 ? 0 : (ez / ed) * want;
+      const dv = Math.hypot(wx - this.vx, wz - this.vz), a = r.courier.accel * dt * (this.dash / r.courier.dash);
+      if (dv <= a) { this.vx = wx; this.vz = wz; } else { this.vx += ((wx - this.vx) / dv) * a; this.vz += ((wz - this.vz) / dv) * a; }
+      this.x = clamp(this.x + this.vx * dt, -hw, hw);
+      this.z = clamp(this.z + this.vz * dt, zb, zf);
     }
-    const ex = this.tx - this.x, ez = this.tz - this.z, ed = Math.hypot(ex, ez);
-    const want = ed < 1e-4 ? 0 : Math.min(this.dash, Math.sqrt(2 * r.courier.accel * ed), ed / dt);
-    const wx = ed < 1e-4 ? 0 : (ex / ed) * want, wz = ed < 1e-4 ? 0 : (ez / ed) * want;
-    const dv = Math.hypot(wx - this.vx, wz - this.vz), a = r.courier.accel * dt * (this.dash / r.courier.dash);
-    if (dv <= a) { this.vx = wx; this.vz = wz; } else { this.vx += ((wx - this.vx) / dv) * a; this.vz += ((wz - this.vz) / dv) * a; }
-    this.x = clamp(this.x + this.vx * dt, -hw, hw);
-    this.z = clamp(this.z + this.vz * dt, zb, zf);
     for (const d of this.drones) this.fly(d, dt);
     this.t += dt;
-    if (this.toss && this.t >= this.toss.release && this.t - dt < this.toss.release) this.events.push({ kind: 'release', id: this.toss.target });
+    if (this.toss && this.toss.kind === null && this.t >= this.toss.release - 1e-9) { this.decide(); this.events.push({ kind: 'release', id: this.toss.target }); }
     // a lantern that goes out while he still holds the package is a missed throw (once the ball is out, none count)
     if (this.holding) for (const f of this.friends) f.windows.forEach(([, b], k) => {
       const key = `${f.id}:${k}`;
@@ -390,11 +482,19 @@ export class RoundSim {
       if (d.phase !== 'free' || d.gone || d.passed) continue;
       const dist = Math.hypot(d.x - this.x, d.z - this.z);
       d.minD = Math.min(d.minD, dist);
-      if (dist < r.drones.hit) { this.result = { kind: 'hit', by: d.id, t: this.t }; return; }
+      if (dist >= r.drones.hit) continue;
+      if (this.toss && this.toss.kind !== null) {
+        // the ball was already out: a late hit, and the throw stands (a hit after the throw doesn't undo it)
+        d.passed = true; d.late = true; this.lateHits++;
+        this.events.push({ kind: 'late', id: d.id, margin: this.t - this.toss.release });
+        continue;
+      }
+      this.result = { kind: 'hit', by: d.id, t: this.t, strip: !!this.toss };
+      return;
     }
-    if (this.toss && this.t >= this.toss.arrive) {
-      const { kind, target, release } = this.toss;
-      this.result = { kind, target, t: this.t, release };
+    if (this.toss && this.toss.kind !== null && this.t >= this.toss.arrive) {
+      const { kind, target, release, why } = this.toss;
+      this.result = kind === 'catch' ? { kind, target, t: this.t, release } : { kind, target, t: this.t, release, why: why! };
       return;
     }
     // nobody left to throw to: every lantern has gone out (a beat ago) and no drone is loose: the play is dead
@@ -422,6 +522,8 @@ export class RoundSim {
       const p = this.blockerAt(d.blocker!), ex = p.x - d.x, ez = p.z + 0.7 - d.z, e = Math.hypot(ex, ez);
       if (e > 0.05) { const v = Math.min(e, 9 * dt); d.x += (ex / e) * v; d.z += (ez / e) * v; }
       else if (d.phase === 'engage') { d.phase = 'held'; if (d.blocker === 'RB') this.events.push({ kind: 'pickup', id: d.id }); }
+      // while he holds it, the protector gives ground toward him: the pocket collapses the longer the ball is held
+      if (d.phase === 'held' && d.blocker !== 'RB') this.push[d.blocker!] = Math.min(P.give_max, (this.push[d.blocker!] ?? 0) + P.give * dt);
       if (this.t + dt >= d.freeT - P.strain && this.t < d.freeT - P.strain) this.events.push({ kind: 'strain', id: d.id });
       if (this.t + dt >= d.freeT) { d.phase = 'free'; this.release(d); }
       return;
@@ -437,7 +539,7 @@ export class RoundSim {
     const D = this.g.r.drones, u = rampAt(this.g, this.round.level);
     this.events.push({ kind: 'free', id: d.id });
     if (d.edge) {
-      d.speed = atLevel(D.edge.speed, u); d.z0 = this.z; d.leg = 0;
+      d.speed = atLevel(D.edge.speed, u); d.z0 = this.z; d.x0 = this.x; d.leg = 0;
       // an edge locks on as it breaks free: the go-around is the warning
       d.committed = true; d.commitT = this.t; d.perp0 = 0; this.events.push({ kind: 'commit', id: d.id });
     } else {
@@ -476,6 +578,8 @@ export class RoundSim {
    */
   private edgeFly(d: Drone, dt: number) {
     const E = this.g.r.drones.edge, s = d.side;
+    // contain: slide toward its side and it squeezes, straight at him (the answer to an edge is stepping up)
+    if (d.leg < 2 && s * (this.x - d.x0) > E.contain) d.leg = 2;
     const target = d.leg === 0 ? { x: this.x + s * E.wide, z: d.z0 + 0.3 }
       : d.leg === 1 ? { x: this.x + s * E.wide * 0.6, z: d.z0 - E.behind }
       : { x: this.x, z: Math.min(this.z, d.z0) };
@@ -493,6 +597,19 @@ export class RoundSim {
     const off = d.edge ? this.z - d.z0 : Math.abs((this.x - d.x) * d.dz - (this.z - d.z) * d.dx);
     if (d.clearT == null && off >= hit) d.clearT = this.t;
     if (off < hit) d.clearT = null;
+  }
+
+  /** After the play (a catch, an incomplete, a dead play): the drones fly on, no hits and no scoring, so what he sees
+   * matches what happened (one that was about to get him goes by). */
+  coast() {
+    const dt = STEP;
+    for (const d of this.drones) {
+      if (d.gone) continue;
+      if (d.phase === 'drop') { d.z += 4 * dt; d.h += 1.5 * dt; if (d.h > 4) d.gone = true; continue; }
+      if (d.phase !== 'free') continue;
+      d.x += d.dx * d.speed * dt; d.z += d.dz * d.speed * dt;
+      if (Math.hypot(this.x - d.x, this.z - d.z) > 25) d.gone = true;
+    }
   }
 
   private pass(d: Drone) {
@@ -516,7 +633,8 @@ export const live = (s: RoundSim) => s.drones.filter((d) => d.phase === 'free' &
  * The right play. When a drone breaks free or locks on (after `react`, a person's reaction), it looks ahead: it tries
  * combos of up to three taps (a tap every `tap_gap` seconds) on a copy of the play and keeps the shortest that gets him
  * through, with the most room. `moves: 'lateral'` tries only sideways (to check an edge really needs a step up). It
- * tosses to the first friend whose lantern is lit at release.
+ * throws from set feet to the first friend whose lantern is gold at release and still gold when the ball gets there.
+ * In body mode the taps move him at a person's speed (the settings' `vr.courier`).
  */
 export function idealPolicy(g: Game, how: { react?: number; moves?: 'all' | 'lateral' } = {}): (s: RoundSim) => Input & { action?: Action } {
   const react = how.react ?? 0, r = g.r, gap = r.courier.tap_gap;
@@ -558,7 +676,10 @@ export function idealPolicy(g: Game, how: { react?: number; moves?: 'all' | 'lat
     if (plan.length && plan[0]!.at <= s.t + 1e-9) tap = plan.shift()!.tap;
     let action: Action | undefined;
     if (s.holding) {
-      const f = s.friends.find((ff) => isLit(g, ff, s.t + r.toss.release));
+      // from set feet (no step before the ball is out), to a gold lantern (gold now and when the ball gets there)
+      const rel = s.t + r.toss.release;
+      const settled = Math.hypot(s.vx, s.vz) <= r.toss.feet * 0.5 && !plan.some((p) => p.at <= rel + 1e-9) && !tap;
+      const f = settled ? s.friends.find((ff) => lanternOf(g, ff, s.t, s).state === 'open') : undefined;
       if (f) action = { kind: 'toss', target: f.id };
     }
     return { ...(tap ? { tap } : {}), ...(action ? { action } : {}) };
@@ -621,6 +742,9 @@ export class Run {
   clutches = 0;
   missed = 0;
   pickups = 0;
+  /** drones that got to him after the ball was out; of them, just after (he hung in and delivered) */
+  lateHits = 0;
+  gotItOut = 0;
   log: Log[] = [];
   /** score at each whole second of the run, for the best-run ghost */
   timeline: number[] = [0];
@@ -655,7 +779,9 @@ export class Run {
         if (e.kind === 'near') this.add(sc.near_miss * this.multiplier, 'NEAR MISS');
         if (e.kind === 'pickup') { this.pickups++; this.add(sc.pickup, 'PICKED UP!'); }
         // the later he got clear, the bigger the bonus
-        if (e.kind === 'clutch') this.add(sc.clutch.points * (1 - 0.5 * (e.margin / sc.clutch.window)) * this.multiplier, e.margin <= sc.clutch.window / 2 ? 'LAST SECOND!' : 'CLOSE CALL');
+        if (e.kind === 'clutch') this.add(sc.clutch.points * (1 - 0.5 * (e.margin / sc.clutch.window)) * this.multiplier, e.margin <= sc.clutch.window / 2 ? 'MADE HIM MISS!' : 'CLOSE CALL');
+        // a drone got to him just after the ball was out: he hung in and delivered
+        if (e.kind === 'late') { this.lateHits++; if (e.margin <= sc.got_it_out.window) { this.gotItOut++; this.add(sc.got_it_out.points * this.multiplier, 'GOT IT OUT!'); } }
         if (e.kind === 'missed') { this.missed++; this.add(-sc.missed, 'MISSED HIM'); }
       }
       if (!s.result) return;
@@ -677,6 +803,7 @@ export class Run {
       return;
     }
     this.phaseT += STEP;
+    this.sim.coast(); // the drones fly on after the play
     if (this.phase === 'result' && this.phaseT >= r.beats.result) { this.phase = 'jump'; this.phaseT = 0; }
     else if (this.phase === 'jump' && this.phaseT >= r.beats.jump) {
       this.level = Math.min(r.ramp.levels, this.startLevel + Math.floor(this.rounds / r.ramp.rounds_per_level));
@@ -710,11 +837,16 @@ export function report(run: Run) {
     }
   }
   const last = run.log.at(-1);
-  const by = last?.result.kind === 'hit' ? last.drones.find((d) => d.id === (last.result as { by: string }).by) : undefined;
+  const res = last?.result;
+  const by = res?.kind === 'hit' ? last!.drones.find((d) => d.id === res.by) : undefined;
+  const count = (k: Result['kind']) => run.log.filter((l) => l.result.kind === k).length;
   return {
     score: run.score, rounds: run.rounds, deliveries: run.deliveries, nearMisses: run.nearMisses, clutches: run.clutches, missed: run.missed,
     pickups: run.pickups, level: run.level, dodged, edges, bySide, reads, readsRight: right,
-    end: last?.result.kind ?? null, endBy: by ? (by.edge ? 'edge' : by.blocker ? 'inside' : 'free') : null,
+    interceptions: count('snatch'), incompletions: count('drop'), lateHits: run.lateHits, gotItOut: run.gotItOut,
+    end: res?.kind ?? null, endBy: by ? (by.edge ? 'edge' : by.blocker ? 'inside' : 'free') : null,
+    /** how the run ended, in more detail: a strip-sack, or why a pass was picked off */
+    endWhy: res?.kind === 'hit' ? (res.strip ? 'strip' : null) : res?.kind === 'snatch' ? res.why : null,
   };
 }
 
